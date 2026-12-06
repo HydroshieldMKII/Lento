@@ -41,9 +41,6 @@ nav { display: flex; flex-direction: column; gap: 2px; }
 .nav:hover { background: var(--hover); color: var(--text); }
 .nav[aria-pressed="true"] { background: var(--hover); color: var(--text); font-weight: 550; }
 .spacer { flex: 1; }
-#server-btn { padding: 6px 10px; }
-#server-btn .label { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-#server-host { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* main */
 main { grid-area: main; overflow-y: auto; min-width: 0; }
@@ -53,16 +50,23 @@ header { padding: 28px 32px 16px; }
 h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 #summary { margin: 4px 0 0; min-height: 19px; color: var(--muted); font-size: 13px; }
+.header-actions { display: flex; gap: 8px; margin-top: 14px; }
+.header-actions .btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 12px; }
+.header-actions svg { width: 16px; height: 16px; }
 #content { padding: 0 16px 32px; }
 
 /* art */
 .art { position: relative; display: block; flex: none; overflow: hidden; aspect-ratio: 1; border-radius: 4px; background: var(--placeholder); color: var(--muted); }
 .art > svg { position: absolute; inset: 30%; width: 40%; height: 40%; }
-.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: fade .16s ease; }
+/* no fade-in: in WebKitGTK a transition per arriving cover halved the frame rate while scrolling */
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 @keyframes fade { from { opacity: 0; } }
 
 /* track list */
 .tracks, .grid { list-style: none; margin: 0; padding: 0; }
+.tracks { max-width: 1040px; } /* past this, the columns drift apart and rows stop reading as lines */
+/* WebKit skips layout and paint of rows out of view: long playlists scroll as lightly as short ones */
+.tracks li { content-visibility: auto; contain-intrinsic-size: auto 52px; }
 .row { display: grid; grid-template-columns: 32px 40px minmax(0, 2fr) minmax(0, 1.4fr) 56px; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 0 16px; border-radius: 8px; text-align: left; transition: background .12s; }
 .row:hover { background: var(--hover); }
 .row:focus-visible { outline-offset: -2px; }
@@ -92,6 +96,11 @@ li[aria-current="true"] .eq { display: flex; }
 .card:hover .art { transform: translateY(-2px); }
 .card .t { font-weight: 550; }
 .card .a { font-size: 12.5px; }
+/* the art is square and as wide as the li, so 100cqw is its bottom edge */
+.grid li { position: relative; container-type: inline-size; }
+.card-play { position: absolute; right: 8px; top: calc(100cqw - 48px); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); opacity: 0; transition: opacity .16s, transform .16s; }
+.grid li:hover .card-play, .grid li:focus-within .card-play { opacity: 1; }
+.card-play:hover { transform: scale(1.06); }
 
 /* loading, empty, error */
 .skel { display: block; border-radius: 4px; background: var(--placeholder); }
@@ -115,9 +124,14 @@ footer { grid-area: player; display: grid; grid-template-columns: minmax(0, 1fr)
 .now .a { font-size: 12.5px; }
 .center { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
 .controls { display: flex; align-items: center; gap: 14px; }
-.icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; transition: background .12s; }
+.icon-btn { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; transition: background .12s; }
 .icon-btn:hover:not(:disabled) { background: var(--hover); }
-#toggle { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: filter .12s, transform .12s; }
+/* shuffle and repeat: on is the accent plus a dot, not colour alone */
+.mode { position: relative; color: var(--muted); }
+.mode[aria-pressed="true"] { color: var(--accent); }
+.mode[aria-pressed="true"]::after { content: ""; position: absolute; bottom: 1px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.mode .one { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 8px; font-weight: 700; line-height: 1; }
+#toggle { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: filter .12s, transform .12s; }
 #toggle:hover:not(:disabled) { filter: brightness(1.08); transform: scale(1.04); }
 .seekrow { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 #pos, #dur { width: 38px; flex: none; }
@@ -135,27 +149,57 @@ input[type="range"]::-webkit-slider-thumb { width: 12px; height: 12px; margin-to
 input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:focus-visible::-webkit-slider-thumb { opacity: 1; }
 
 /* settings */
-dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
-dialog::backdrop { background: rgb(0 0 0 / .4); }
-dialog h2 { margin: 0 0 16px; font-size: 17px; font-weight: 650; }
-dialog label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 550; }
-dialog input { display: block; width: 100%; height: 36px; margin-top: 6px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--text) 50%, transparent); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 400; }
-dialog input:focus-visible { outline-offset: 1px; }
+.settings { max-width: 420px; padding: 8px 16px; }
+.settings h2 { margin: 0 0 16px; font-size: 17px; font-weight: 650; }
+.settings label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 550; }
+.settings input { display: block; width: 100%; height: 36px; margin-top: 6px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--text) 50%, transparent); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 400; }
+.settings input:focus-visible { outline-offset: 1px; }
 .help { margin: 4px 0 20px; color: var(--muted); font-size: 12.5px; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* now playing: scrim .75 keeps text >= 4.5:1 over any art (worked out in docs/next-features/plan.md) */
+body.now-playing { --muted: #4a4a52; --scrim: rgb(250 250 250 / .75); }
+@media (prefers-color-scheme: dark) { body.now-playing { --muted: #c4c4cc; --scrim: rgb(15 15 17 / .75); } }
+.np-bg { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: var(--bg); animation: fade .2s ease; }
+/* a small blurred copy, scaled up: far cheaper than blurring a window-sized layer */
+.np-bg .art { position: absolute; top: 50%; left: 50%; width: 10vmax; border-radius: 0; background: none; filter: blur(6px) saturate(1.4); transform: translate(-50%, -50%) scale(12); }
+.np-bg .art > svg { display: none; }
+.np-bg::after { content: ""; position: absolute; inset: 0; background: var(--scrim); }
+.np { position: fixed; inset: 0 0 84px; z-index: 10; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 560px) minmax(0, 560px); justify-content: center; gap: 64px; align-items: center; padding: 48px; animation: fade .2s ease; }
+.np-close { position: absolute; top: 16px; right: 16px; }
+.np-now { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
+.np-now .art { width: min(100%, 50vh); margin-bottom: 20px; border-radius: 12px; box-shadow: var(--shadow); }
+.np-now h2 { margin: 0; max-width: 100%; font-size: 24px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.np-now p { margin: 0; max-width: 100%; font-size: 15px; overflow-wrap: anywhere; }
+.np-queue { display: flex; flex-direction: column; min-width: 0; max-height: 100%; }
+.np-queue h3 { margin: 0 0 8px 16px; color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.np-queue .tracks { min-height: 0; overflow-y: auto; }
+.np .row { grid-template-columns: 32px 40px minmax(0, 1fr) 48px; }
+.np .album { display: none; } /* the big view names the album; here it only pushed the columns apart */
+.np li[aria-current="true"] .t { color: var(--text); font-weight: 650; }
+body.now-playing footer { position: relative; z-index: 11; grid-template-columns: minmax(0, 1fr) auto; background: transparent; border-top-color: transparent; }
+body.now-playing .now, body.now-playing #np-open { display: none; }
+
+@media (max-width: 959px) {
+  /* the right side of the bar would spill over the controls; the now playing view keeps the format */
+  body:not(.now-playing) #fmt { display: none; }
+  #vol { width: 64px; }
+}
 @media (max-width: 719px) {
   body { grid-template-columns: 64px minmax(0, 1fr); }
   aside { align-items: center; padding: 18px 8px 14px; }
   .brand { padding: 4px 0 20px; }
-  .brand > span:last-child, .nav .label, #server-btn .label { display: none; }
-  .nav, #server-btn { justify-content: center; width: 44px; padding: 0; }
+  .brand > span:last-child, .nav .label { display: none; }
+  .nav { justify-content: center; width: 44px; padding: 0; }
   header { padding: 24px 20px 12px; }
   #content { padding: 0 8px 24px; }
   .row { grid-template-columns: 32px 40px minmax(0, 1fr) 48px; padding: 0 12px; }
   .album, #fmt { display: none; }
   footer { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 12px; padding: 0 12px; }
   #vol { width: 64px; }
+  body:not(.now-playing) .mode { display: none; } /* no room beside prev/play/next; the now playing view has it */
+  .np { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 20px; align-items: stretch; padding: 56px 20px 16px; }
+  .np-now .art { width: min(100%, 32vh); margin-bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

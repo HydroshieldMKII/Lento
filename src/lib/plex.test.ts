@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostOf, mapHistory, playable, plural, total, type Track } from './plex';
+import { mapHistory, playOrder, playable, plural, total, type Track } from './plex';
 
 const t = (ratingKey: string, duration?: number, key?: string): Track => ({ ratingKey, duration, Media: key ? [{ Part: [{ key }] }] : undefined });
 
@@ -22,8 +22,14 @@ describe('plex helpers', () => {
     const plays = [{ ratingKey: '2', type: 'track' }, { ratingKey: '9', type: 'movie' }, { ratingKey: '7', type: 'track' }, { ratingKey: '2', type: 'track' }, { ratingKey: '1', type: 'track' }];
     expect(mapHistory(plays, full).map((x) => x.ratingKey)).toEqual(['2', '2', '1']);
   });
-  it('hostOf', () => {
-    expect(hostOf('http://h:32400/x')).toBe('h:32400');
-    expect(hostOf('not a url')).toBe('not a url');
+  it('playOrder: list order, or start first and the rest shuffled', () => {
+    expect(playOrder(4, 2, false)).toEqual([0, 1, 2, 3]);
+    for (let n = 0; n < 30; n++) {
+      const o = playOrder(8, 5, true);
+      expect(o[0]).toBe(5);
+      expect([...o].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    }
+    expect(playOrder(1, 0, true)).toEqual([0]);
+    expect(playOrder(0, 0, true)).toEqual([]);
   });
 });

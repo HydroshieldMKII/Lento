@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Tonearm
+Name=Lento
 Comment=Plays your Plex music
-Exec=tonearm
-Icon=io.github.hydroshieldmkii.Tonearm
+Exec=lento
+Icon=io.github.hydroshieldmkii.Lento
 Categories=AudioVideo;Audio;Player;

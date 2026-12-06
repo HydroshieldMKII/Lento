@@ -1,24 +1,21 @@
 <script lang="ts">
   import { getContext } from 'svelte';
-  import { artUrl, lazy } from './art';
-  import type { Cfg } from './plex';
+  import { coverSrc, type Cfg } from './plex';
 
-  let { path, px, id }: { path?: string; px: 104 | 328; id?: string } = $props();
+  let { path, px, id }: { path?: string; px: 104 | 328 | 640; id?: string } = $props();
   const cfg = getContext<() => Cfg | null>('cfg');
-  let visible = $state(false);
-  let src = $state<string | null>(null);
-
-  $effect(() => {
-    src = null;
+  const src = $derived.by(() => {
     const c = cfg();
-    if (!visible || !path || !c) return;
-    let live = true; // a late reply for a previous cover must not paint over this one
-    artUrl(c, path, px).then((u) => live && (src = u), () => {});
-    return () => (live = false);
+    return path && c ? coverSrc(c, path, px) : null;
   });
 </script>
 
-<span class="art" {id} use:lazy={() => (visible = true)}>
+<!-- The webview loads, caches and decodes covers itself; lazy loading keeps off-screen rows idle. -->
+<span class="art" {id}>
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
-  {#if src}<img alt="" {src} />{/if}
+  {#if src}
+    {#key src}
+      <img alt="" loading="lazy" decoding="async" {src} onerror={(e) => e.currentTarget.remove()} />
+    {/key}
+  {/if}
 </span>

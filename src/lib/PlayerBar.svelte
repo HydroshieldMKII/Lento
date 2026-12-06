@@ -1,18 +1,24 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import Art from './Art.svelte';
-  import { byline, time, trackArt, type Status, type Track } from './plex';
+  import { byline, time, trackArt, type Repeat, type Status, type Track } from './plex';
 
   type Props = {
     track: Track | null;
     status: Status;
+    shuffle: boolean;
+    repeat: Repeat;
     error: string | null;
     onpause: (paused: boolean) => void;
     onprev: () => void;
     onnext: () => void;
     onseek: (at: number) => void;
+    onshuffle: (on: boolean) => void;
+    onrepeat: (mode: Repeat) => void;
+    onnow: () => void;
   };
-  let { track, status, error, onpause, onprev, onnext, onseek }: Props = $props();
+  let { track, status, shuffle, repeat, error, onpause, onprev, onnext, onseek, onshuffle, onrepeat, onnow }: Props = $props();
+  const nextRepeat: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' };
 
   let dragging = $state(false);
   let dragValue = $state(0);
@@ -41,6 +47,9 @@
   </div>
   <div class="center">
     <div class="controls">
+      <button class="icon-btn mode" id="shuffle" aria-label="Shuffle" aria-pressed={shuffle} title="Shuffle: {shuffle ? 'on' : 'off'}" onclick={() => onshuffle(!shuffle)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></svg>
+      </button>
       <button class="icon-btn" id="prev" aria-label="Previous" disabled={!track} onclick={onprev}>
         <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.2" height="14" rx="1" /><path d="M19 5.8v12.4a1 1 0 0 1-1.5.9L8.6 12.9a1 1 0 0 1 0-1.8l8.9-6.2a1 1 0 0 1 1.5.9z" /></svg>
       </button>
@@ -53,6 +62,10 @@
       </button>
       <button class="icon-btn" id="next" aria-label="Next" disabled={!track} onclick={onnext}>
         <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><rect x="16.8" y="5" width="2.2" height="14" rx="1" /><path d="M5 5.8v12.4a1 1 0 0 0 1.5.9l8.9-6.2a1 1 0 0 0 0-1.8L6.5 4.9A1 1 0 0 0 5 5.8z" /></svg>
+      </button>
+      <button class="icon-btn mode" id="repeat" aria-label="Repeat: {repeat}" aria-pressed={repeat !== 'off'} title="Repeat: {repeat}" onclick={() => onrepeat(nextRepeat[repeat])}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+        {#if repeat === 'one'}<span class="one" aria-hidden="true">1</span>{/if}
       </button>
     </div>
     <div class="seekrow">
@@ -67,6 +80,9 @@
     </div>
   </div>
   <div class="right">
+    <button class="icon-btn" id="np-open" aria-label="Now playing" disabled={!track} onclick={onnow}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+    </button>
     <span id="fmt" hidden={!format}>{format}</span>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18.5 5.5a9 9 0 0 1 0 13" /></svg>
     <input id="vol" type="range" min="0" max="100" bind:value={volume} aria-label="Volume" style:--p={pct(volume, 100)} />

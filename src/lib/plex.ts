@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 export type Cfg = { url: string; token: string };
 export type Status = { index: number | null; position: number; rate: number; paused: boolean; error: string | null };
@@ -17,6 +17,7 @@ export type Track = {
 export type Playlist = { ratingKey: string; title: string; leafCount?: number; composite?: string };
 export type HistoryEntry = { ratingKey: string; type?: string };
 export type View = 'playlists' | 'recent' | 'history';
+export type Repeat = 'off' | 'all' | 'one';
 export type Loaded =
   | { title: string; summary: string; kind: 'grid'; items: Playlist[]; empty: keyof typeof COPY }
   | { title: string; summary: string; kind: 'tracks'; items: Track[]; empty: keyof typeof COPY };
@@ -43,18 +44,26 @@ export const urlOf = (cfg: Cfg, t: Track) => `${base(cfg)}${t.Media![0].Part![0]
 export const artUrlFor = (cfg: Cfg, path: string, px: number) =>
   `${base(cfg)}/photo/:/transcode?width=${px}&height=${px}&minSize=1&upscale=1&url=${encodeURIComponent(path)}`;
 
+/** Play order over n tracks: from `start` in list order, or `start` first and the rest shuffled. */
+export function playOrder(n: number, start: number, shuffle: boolean): number[] {
+  const all = [...Array(n).keys()];
+  if (!shuffle || !n) return all;
+  const rest = all.filter((i) => i !== start);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return [start, ...rest];
+}
+
+/** A cover through the app's `art:` scheme, which adds the token and caches on disk. */
+export const coverSrc = (cfg: Cfg, path: string, px: number) => `${convertFileSrc('cover', 'art')}?u=${encodeURIComponent(artUrlFor(cfg, path, px))}`;
+
 export const playable = (list: Track[]) => list.filter((t) => t.Media?.[0]?.Part?.[0]?.key);
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const trackArt = (t: Track) => t.parentThumb ?? t.thumb ?? t.grandparentThumb;
 export const byline = (t: Track) => [t.grandparentTitle, t.parentTitle].filter(Boolean).join(' · ');
-export const hostOf = (u: string) => {
-  try {
-    return new URL(u).host;
-  } catch {
-    return u;
-  }
-};
 
 export function total(tracks: Track[]) {
   const min = Math.round(tracks.reduce((s, t) => s + (t.duration ?? 0), 0) / 60000);

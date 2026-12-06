@@ -1,11 +1,11 @@
-id: io.github.hydroshieldmkii.Tonearm
+id: io.github.hydroshieldmkii.Lento
 runtime: org.gnome.Platform # ships webkit2gtk-4.1, which Tauri 2 needs
 runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
   - org.freedesktop.Sdk.Extension.node26
-command: tonearm
+command: lento
 finish-args:
   - --share=ipc
   - --share=network
@@ -13,14 +13,15 @@ finish-args:
   - --socket=fallback-x11
   - --socket=pulseaudio # ALSA in the runtime goes through it to PipeWire, at the track's own rate
   - --device=dri
+  - --own-name=org.mpris.MediaPlayer2.lento # the OS media center (MPRIS)
 modules:
-  - name: tonearm
+  - name: lento
     buildsystem: simple
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin
       env:
-        CARGO_HOME: /run/build/tonearm/cargo
-        npm_config_cache: /run/build/tonearm/npm
+        CARGO_HOME: /run/build/lento/cargo
+        npm_config_cache: /run/build/lento/npm
       # shortcut: crates and npm packages are fetched during the build; generate sources with
       # flatpak-cargo-generator and flatpak-node-generator to publish on Flathub
       build-args:
@@ -29,9 +30,9 @@ modules:
       - npm ci
       - npm run build
       - cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
-      - install -Dm755 src-tauri/target/release/tonearm /app/bin/tonearm
-      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Tonearm.png
-      - install -Dm644 flatpak/io.github.hydroshieldmkii.Tonearm.desktop -t /app/share/applications
+      - install -Dm755 src-tauri/target/release/lento /app/bin/lento
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Lento.png
+      - install -Dm644 flatpak/io.github.hydroshieldmkii.Lento.desktop -t /app/share/applications
     sources:
       - type: dir
         path: ..

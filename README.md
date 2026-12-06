@@ -1,4 +1,4 @@
-# Tonearm
+# Lento
 
 A minimal desktop player for a Plex music library: playlists, recently added, history. Nothing else.
 
@@ -22,7 +22,7 @@ open any item, ⋯ → Get Info → View XML, and copy `X-Plex-Token` from the a
 ## Package
 
 - macOS `.app` / `.dmg`: `npm run tauri build`.
-- Flatpak: `flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Tonearm.yml`
+- Flatpak: `flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml`
   (needs `org.gnome.Sdk//51` and `org.freedesktop.Sdk.Extension.rust-stable//26.08` and `org.freedesktop.Sdk.Extension.node26//26.08`).
 
 ## Bit-perfect on Linux
