@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonearm</title>
+<style>
+  :root { color-scheme: light dark; --accent: #e8a33d; --line: color-mix(in srgb, currentColor 12%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; font: 14px/1.4 system-ui, sans-serif; }
+  nav { display: flex; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  nav button[aria-pressed="true"] { background: var(--line); }
+  nav .spacer { flex: 1; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { background: var(--line); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  main { overflow-y: auto; }
+  #list { list-style: none; margin: 0; padding: 4px 0; }
+  #list button { width: 100%; text-align: left; display: flex; flex-direction: column; border-radius: 0; padding: 7px 14px; }
+  #list small, #now small, #msg { opacity: .65; }
+  #list li[aria-current="true"] button { color: var(--accent); }
+  #msg { padding: 24px 14px; }
+  footer { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+  #now { min-width: 0; display: flex; flex-direction: column; }
+  #now span, #now small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #seekrow { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; font-size: 12px; }
+  #seek { flex: 1; accent-color: var(--accent); }
+  #vol { width: 90px; accent-color: var(--accent); }
+  #fmt { font-size: 12px; opacity: .65; text-align: right; }
+  .controls button { font-size: 18px; padding: 4px 8px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; width: min(460px, 90vw); }
+  dialog label { display: block; margin: 10px 0; }
+  dialog input { width: 100%; font: inherit; padding: 6px; margin-top: 4px; }
+  dialog p { font-size: 12px; opacity: .7; }
+</style>
+<script src="app.js" defer></script>
+</head>
+<body>
+<nav aria-label="Views">
+  <button data-view="playlists">Playlists</button>
+  <button data-view="recent">Recently added</button>
+  <button data-view="history">History</button>
+  <span class="spacer"></span>
+  <button id="open-settings" aria-label="Server settings">⚙</button>
+</nav>
+<main><ol id="list"></ol><p id="msg" role="status"></p></main>
+<footer>
+  <div class="controls">
+    <button id="prev" aria-label="Previous">⏮</button>
+    <button id="toggle" aria-label="Play or pause">▶</button>
+    <button id="next" aria-label="Next">⏭</button>
+  </div>
+  <div id="now">
+    <span id="title">Nothing playing</span>
+    <small id="artist"></small>
+    <div id="seekrow"><span id="pos">0:00</span><input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Seek"><span id="dur">0:00</span></div>
+  </div>
+  <div>
+    <input id="vol" type="range" min="0" max="100" value="100" aria-label="Volume">
+    <div id="fmt"></div>
+  </div>
+</footer>
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Plex server</h2>
+    <label>Server URL<input name="url" placeholder="http://192.168.1.10:32400" required></label>
+    <label>Plex token<input name="token" type="password" required></label>
+    <p>To find your token, open any item in Plex Web, then ⋯ → Get Info → View XML; copy the value of <code>X-Plex-Token</code> from the address bar.</p>
+    <button>Save</button>
+  </form>
+</dialog>
+</body>
+</html>

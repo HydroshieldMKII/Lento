@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tonearm
+Comment=Plays your Plex music
+Exec=tonearm
+Icon=io.github.hydroshieldmkii.Tonearm
+Categories=AudioVideo;Audio;Player;
