@@ -3,3 +3,5 @@ src-tauri/gen/
 .flatpak-builder/
 build-dir/
 *.flatpak
+node_modules/
+dist/

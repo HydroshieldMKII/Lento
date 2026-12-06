@@ -8,23 +8,22 @@ mixes; volume at 100% leaves the samples untouched. Gapless between tracks of th
 
 ## Run
 
-Fedora:
+Needs Rust and Node. On Fedora, first `sudo dnf install webkit2gtk4.1-devel alsa-lib-devel dbus-devel`
+(macOS: Xcode command line tools).
 
 ```sh
-sudo dnf install webkit2gtk4.1-devel alsa-lib-devel dbus-devel
-cd src-tauri && cargo run
+npm ci
+npm run tauri dev
 ```
-
-macOS (Xcode command line tools and Rust installed): `cd src-tauri && cargo run`.
 
 On first launch, enter your server URL (`http://<server-ip>:32400`) and your Plex token: in Plex Web,
 open any item, ⋯ → Get Info → View XML, and copy `X-Plex-Token` from the address bar.
 
 ## Package
 
-- macOS `.app` / `.dmg`: `cargo install tauri-cli --version '^2'`, then `cargo tauri build` in `src-tauri`.
+- macOS `.app` / `.dmg`: `npm run tauri build`.
 - Flatpak: `flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Tonearm.yml`
-  (needs `org.gnome.Sdk//51` and `org.freedesktop.Sdk.Extension.rust-stable`).
+  (needs `org.gnome.Sdk//51` and `org.freedesktop.Sdk.Extension.rust-stable//26.08` and `org.freedesktop.Sdk.Extension.node26//26.08`).
 
 ## Bit-perfect on Linux
 
@@ -42,4 +41,5 @@ On macOS the app sets the DAC's sample rate itself.
 
 ## Test
 
-`cargo test` (add `-- --include-ignored` to also play silence through the real device).
+`npm test` and `npm run check` for the UI; `cargo test` in `src-tauri` for the engine (add
+`-- --include-ignored` to also play silence through the real device).

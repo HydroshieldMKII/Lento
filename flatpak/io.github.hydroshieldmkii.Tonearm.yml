@@ -4,6 +4,7 @@ runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node26
 command: tonearm
 finish-args:
   - --share=ipc
@@ -16,13 +17,17 @@ modules:
   - name: tonearm
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin
       env:
         CARGO_HOME: /run/build/tonearm/cargo
-      # shortcut: crates are fetched during the build; vendor them with flatpak-cargo-generator to publish on Flathub
+        npm_config_cache: /run/build/tonearm/npm
+      # shortcut: crates and npm packages are fetched during the build; generate sources with
+      # flatpak-cargo-generator and flatpak-node-generator to publish on Flathub
       build-args:
         - --share=network
     build-commands:
+      - npm ci
+      - npm run build
       - cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/tonearm /app/bin/tonearm
       - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Tonearm.png
@@ -34,3 +39,5 @@ modules:
           - src-tauri/target
           - .flatpak-builder
           - build-dir
+          - node_modules
+          - dist
