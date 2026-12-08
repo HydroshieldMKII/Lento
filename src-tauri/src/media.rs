@@ -1,5 +1,3 @@
-//! The OS media center (MPRIS on Linux, Now Playing on macOS): shows the playing track and passes its
-//! buttons to the page as the `media` event. Best-effort: any failure here leaves playback alone.
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::Duration;
@@ -9,10 +7,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct Media {
     controls: Mutex<Option<MediaControls>>,
-    seq: AtomicU64, // the latest media_track call; an older one finishing late must not win
+    seq: AtomicU64,
 }
 
-/// What a media center button asks the page to do: (action, seconds).
 fn action(e: &MediaControlEvent) -> Option<(&'static str, f64)> {
     let signed = |dir: &SeekDirection, secs: f64| if matches!(dir, SeekDirection::Backward) { -secs } else { secs };
     Some(match e {
@@ -23,7 +20,7 @@ fn action(e: &MediaControlEvent) -> Option<(&'static str, f64)> {
         MediaControlEvent::Previous => ("previous", 0.0),
         MediaControlEvent::SetPosition(MediaPosition(p)) => ("seek", p.as_secs_f64()),
         MediaControlEvent::SeekBy(dir, d) => ("skip", signed(dir, d.as_secs_f64())),
-        MediaControlEvent::Seek(dir) => ("skip", signed(dir, 10.0)), // macOS; MPRIS sends SeekBy
+        MediaControlEvent::Seek(dir) => ("skip", signed(dir, 10.0)),
         _ => return None,
     })
 }
@@ -67,7 +64,6 @@ pub async fn media_track(
     };
     let mut controls = media.controls.lock().unwrap();
     let (Some(c), true) = (controls.as_mut(), media.seq.load(SeqCst) == seq) else { return Ok(()) };
-    // A new file per track: media centers cache covers by their URL.
     let dir = app.path().app_cache_dir().ok();
     let cover = dir.as_ref().zip(bytes).and_then(|(dir, b)| {
         let path = dir.join(format!("cover-{seq}.jpg"));

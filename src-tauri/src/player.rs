@@ -1,6 +1,3 @@
-//! Audio engine: streams the original file from Plex, decodes it with symphonia as it arrives and
-//! plays it at its own sample rate and channel count, so nothing in this app resamples or alters the
-//! samples (only the volume does, below 100%).
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -18,9 +15,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Time;
 
 pub enum Cmd {
-    Play { urls: Vec<String>, index: usize, at: f64 },
-    /// The same track goes on, now at `index` of `urls`; if it cannot (the decoder already moved on,
-    /// or the queue ended), this is a `Play`.
+    Play { urls: Option<Vec<String>>, index: usize, at: f64 },
     Queue { urls: Vec<String>, index: usize, at: f64 },
     Stop,
 }
@@ -32,9 +27,10 @@ pub struct Status {
     rate: u32,
     paused: bool,
     error: Option<String>,
+    busy: bool,
+    ended: bool,
 }
 
-/// Where a track starts, in frames the device has played.
 struct Mark {
     index: usize,
     frame: u64,
@@ -45,14 +41,15 @@ struct Mark {
 #[derive(Default)]
 struct Shared {
     paused: AtomicBool,
-    volume: AtomicU32, // f32 bits
-    played: AtomicU64, // frames the device took since the last reset
-    end: AtomicU64,    // frame where the queue runs out
-    flush: AtomicBool, // set by the engine, cleared by the callback once the buffer is dropped
+    volume: AtomicU32,
+    played: AtomicU64,
+    end: AtomicU64,
+    flush: AtomicBool,
     marks: Mutex<Vec<Mark>>,
     error: Mutex<Option<String>>,
-    cmds: AtomicUsize, // Play and Stop commands sent and not yet taken: a read waiting for data gives up
-    repeat: AtomicU8,  // 0 off, 1 all, 2 one
+    cmds: AtomicUsize,
+    repeat: AtomicU8,
+    busy: AtomicUsize,
 }
 
 pub struct Player {
@@ -69,12 +66,12 @@ impl Player {
         });
         let (tx, rx) = mpsc::channel();
         let engine_sh = sh.clone();
-        // The engine is built on its own thread because a cpal stream may not move between threads.
         thread::spawn(move || Engine::new(rx, engine_sh).run());
         Player { tx, sh }
     }
 
     pub fn send(&self, cmd: Cmd) {
+        self.sh.busy.fetch_add(1, SeqCst);
         if !matches!(cmd, Cmd::Queue { .. }) {
             self.sh.cmds.fetch_add(1, SeqCst);
         }
@@ -101,7 +98,10 @@ impl Player {
             .rev()
             .find(|m| m.frame <= played)
             .filter(|_| played < self.sh.end.load(Relaxed));
+        let busy = self.sh.busy.load(SeqCst) > 0;
         Status {
+            busy,
+            ended: !busy && !marks.is_empty() && played >= self.sh.end.load(Relaxed),
             index: mark.map(|m| m.index),
             position: mark.map_or(0.0, |m| m.offset + (played - m.frame) as f64 / m.rate as f64),
             rate: mark.map_or(0, |m| m.rate),
@@ -117,8 +117,8 @@ struct Dec {
     track: u32,
     rate: u32,
     channels: usize,
-    dl: Option<Arc<Dl>>, // None for an in-memory file
-    prefetched: Option<String>, // the following track's URL, once fetched
+    dl: Option<Arc<Dl>>,
+    prefetched: Option<String>,
 }
 
 struct Out {
@@ -132,14 +132,14 @@ struct Engine {
     rx: Receiver<Cmd>,
     sh: Arc<Shared>,
     queue: Vec<String>,
-    index: usize, // track being decoded, which runs ahead of the one being heard
-    cache: Vec<(String, Arc<Dl>)>, // least recently used first
+    index: usize,
+    cache: Vec<(String, Arc<Dl>)>,
     dec: Option<Dec>,
     out: Option<Out>,
-    pending: Vec<f32>, // decoded samples not yet in the ring buffer
-    written: u64,      // frames put in the ring buffer since the last reset
+    pending: Vec<f32>,
+    written: u64,
     next_cmd: Option<Cmd>,
-    silent_run: usize, // tracks in a row that gave no sound
+    silent_run: usize,
 }
 
 impl Engine {
@@ -174,6 +174,7 @@ impl Engine {
                     Err(_) => return,
                 },
             };
+            let had = cmd.is_some();
             match cmd {
                 Some(Cmd::Queue { urls, index, .. }) if self.can_swap(&urls, index) => {
                     self.queue = urls;
@@ -182,12 +183,8 @@ impl Engine {
                         m.index = index;
                     }
                 }
-                Some(Cmd::Play { urls, index, at } | Cmd::Queue { urls, index, at }) => {
-                    self.queue = urls;
-                    self.reset();
-                    let r = self.open(index, at);
-                    self.report(r);
-                }
+                Some(Cmd::Play { urls, index, at }) => self.restart(urls, index, at),
+                Some(Cmd::Queue { urls, index, at }) => self.restart(Some(urls), index, at),
                 Some(Cmd::Stop) => self.reset(),
                 None if !self.pending.is_empty() => {
                     if !self.push() {
@@ -196,10 +193,25 @@ impl Engine {
                 }
                 None => self.decode(),
             }
+            if had {
+                let _ = self.sh.busy.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
+            }
         }
     }
 
-    /// Counts a command as taken off the channel.
+    fn load(&mut self, urls: Option<Vec<String>>) {
+        if let Some(u) = urls {
+            self.queue = u;
+        }
+    }
+
+    fn restart(&mut self, urls: Option<Vec<String>>, index: usize, at: f64) {
+        self.load(urls);
+        self.reset();
+        let r = self.open(index, at);
+        self.report(r);
+    }
+
     fn take(&self, c: Cmd) -> Cmd {
         if !matches!(c, Cmd::Queue { .. }) {
             self.sh.cmds.fetch_sub(1, SeqCst);
@@ -207,14 +219,11 @@ impl Engine {
         c
     }
 
-    /// Whether a `Queue` can go on without a restart: the decoder is still in the track being heard,
-    /// and that track is at `index` of the new list.
     fn can_swap(&self, urls: &[String], index: usize) -> bool {
         let heard = self.sh.marks.lock().unwrap().last().is_some_and(|m| m.frame <= self.sh.played.load(Relaxed));
         self.dec.is_some() && heard && urls.get(index).is_some_and(|u| self.queue.get(self.index) == Some(u))
     }
 
-    /// The track after the current one, by the repeat mode.
     fn following(&self) -> Option<usize> {
         match self.sh.repeat.load(Relaxed) {
             2 => Some(self.index),
@@ -223,17 +232,14 @@ impl Engine {
         }
     }
 
-    /// Waits up to `d` for a command, keeping it for the main loop.
     fn wait(&mut self, d: Duration) {
         match self.rx.recv_timeout(d) {
             Ok(c) => self.next_cmd = Some(self.take(c)),
             Err(RecvTimeoutError::Timeout) => {}
-            // the app is closing: wake up so `run` sees the disconnect and returns
             Err(RecvTimeoutError::Disconnected) => self.next_cmd = Some(Cmd::Stop),
         }
     }
 
-    /// Stops decoding and drops whatever the device has not played yet.
     fn reset(&mut self) {
         self.dec = None;
         self.pending.clear();
@@ -246,7 +252,7 @@ impl Engine {
                 thread::sleep(Duration::from_millis(2));
             }
             if self.sh.flush.swap(false, AcqRel) {
-                self.out = None; // the device stopped calling back: open a fresh stream next time
+                self.out = None;
             }
         }
         self.written = 0;
@@ -270,7 +276,6 @@ impl Engine {
         let dl = self.fetch(&url);
         let reader = || Box::new(Reader { dl: dl.clone(), pos: 0, sh: self.sh.clone() });
         let mut dec = match open_decoder(reader(), at) {
-            // An MP4 whose index sits after the audio can only be read whole: wait for it and retry.
             Err(_) if !dl.buf.lock().unwrap().done => {
                 drop(reader().wait_for(|_| false).map_err(|e| e.to_string())?);
                 open_decoder(reader(), at)?
@@ -278,7 +283,7 @@ impl Engine {
             r => r?,
         };
         dec.dl = Some(dl);
-        self.output(dec.rate, dec.channels.max(2))?; // mono is sent as stereo
+        self.output(dec.rate, dec.channels.max(2))?;
         self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate: dec.rate });
         *self.sh.error.lock().unwrap() = None;
         self.index = index;
@@ -288,8 +293,6 @@ impl Engine {
 
     fn decode(&mut self) {
         let Some(d) = self.dec.as_ref() else { return };
-        // Fetch the next file only once this one is in, so they never share the bandwidth. The next
-        // one changes with the repeat mode and the play order, so this is checked as it goes.
         if d.dl.as_ref().is_none_or(|dl| dl.buf.lock().unwrap().done) {
             let next = self.following().and_then(|i| self.queue.get(i)).cloned();
             if next.is_some() && next != d.prefetched {
@@ -305,30 +308,25 @@ impl Engine {
         self.dec = None;
         let silent = self.sh.marks.lock().unwrap().last().is_some_and(|m| m.frame == self.written);
         self.silent_run = if silent { self.silent_run + 1 } else { 0 };
-        // a whole queue without sound would, under repeat, reopen forever
         let looping = self.silent_run >= self.queue.len();
         if self.sh.cmds.load(SeqCst) > 0 {
-            // a command cut a read short: it decides what plays next
         } else if let Some(e) = failed {
             self.report(Err(format!("download failed: {e}")));
         } else if let (false, Some(i)) = (looping, self.following()) {
-            // End of track: go on with the next one, gapless when its format matches.
             let r = self.open(i, 0.0);
             self.report(r);
         } else {
-            // the queue ran out, or nothing in it gives sound
             self.sh.end.store(self.written, Relaxed);
         }
     }
 
-    /// Moves pending samples into the ring buffer; true once all of them fit.
     fn push(&mut self) -> bool {
         let Some(o) = self.out.as_mut() else {
             self.pending.clear();
             return true;
         };
         let n = o.prod.slots().min(self.pending.len());
-        let n = n - n % o.channels; // whole frames only, so the callback never splits one
+        let n = n - n % o.channels;
         if let Ok(mut chunk) = o.prod.write_chunk(n) {
             let (a, b) = chunk.as_mut_slices();
             let (x, y) = self.pending[..n].split_at(a.len());
@@ -341,12 +339,10 @@ impl Engine {
         self.pending.is_empty()
     }
 
-    /// Opens a device stream at exactly this rate and channel count, unless one is already open.
     fn output(&mut self, rate: u32, channels: usize) -> Result<(), String> {
         if self.out.as_ref().is_some_and(|o| o.rate == rate && o.channels == channels) {
             return Ok(());
         }
-        // A new format needs a new stream: let the old one play out first (a short gap is unavoidable).
         while self.out.is_some() && self.sh.played.load(Relaxed) < self.written {
             if self.next_cmd.is_some() {
                 return Err("interrupted".into());
@@ -364,7 +360,7 @@ impl Engine {
             sample_rate: rate,
             buffer_size: cpal::BufferSize::Default,
         };
-        let (prod, mut cons) = rtrb::RingBuffer::new(rate as usize * channels); // one second
+        let (prod, mut cons) = rtrb::RingBuffer::new(rate as usize * channels);
         let sh = self.sh.clone();
         let stream = device
             .build_output_stream(
@@ -379,7 +375,6 @@ impl Engine {
         Ok(())
     }
 
-    /// The file at `url`, downloaded or on its way: the last three are kept.
     fn fetch(&mut self, url: &str) -> Arc<Dl> {
         self.cache.retain(|(_, d)| d.buf.lock().unwrap().error.is_none());
         let entry = match self.cache.iter().position(|(u, _)| u == url) {
@@ -395,7 +390,6 @@ impl Engine {
     }
 }
 
-/// The real-time callback: copies samples out, never blocks or allocates.
 fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut [f32]) {
     if sh.flush.load(Acquire) {
         if let Ok(chunk) = cons.read_chunk(cons.slots()) {
@@ -418,7 +412,6 @@ fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut 
     sh.played.fetch_add((n / channels) as u64, Relaxed);
 }
 
-/// A file being downloaded; readers get its bytes as they arrive.
 #[derive(Default)]
 struct Dl {
     buf: Mutex<Buf>,
@@ -428,18 +421,16 @@ struct Dl {
 #[derive(Default)]
 struct Buf {
     bytes: Vec<u8>,
-    len: Option<u64>, // from Content-Length
+    len: Option<u64>,
     done: bool,
     error: Option<String>,
 }
 
-/// Starts downloading `url` on its own thread and returns at once.
 fn download(url: &str) -> Arc<Dl> {
     let dl = Arc::new(Dl::default());
     let (d, url) = (dl.clone(), url.to_string());
     thread::spawn(move || {
         let r = (|| -> Result<(), String> {
-            // the timeout is per read: a server that stalls for 30 s ends the download with an error
             let client = reqwest::blocking::Client::builder()
                 .connect_timeout(Duration::from_secs(5))
                 .timeout(Duration::from_secs(30))
@@ -449,12 +440,12 @@ fn download(url: &str) -> Arc<Dl> {
             if let Some(len) = resp.content_length() {
                 let mut b = d.buf.lock().unwrap();
                 b.len = Some(len);
-                b.bytes.reserve_exact(len.min(1 << 30) as usize); // a bogus length must not abort the app
+                b.bytes.reserve_exact(len.min(1 << 30) as usize);
             }
             let mut chunk = vec![0; 64 * 1024];
             loop {
                 if Arc::strong_count(&d) == 1 {
-                    return Ok(()); // nobody wants this file any more
+                    return Ok(());
                 }
                 let n = resp.read(&mut chunk).map_err(|e| e.to_string())?;
                 if n == 0 {
@@ -476,7 +467,6 @@ fn download(url: &str) -> Arc<Dl> {
     dl
 }
 
-/// Reads a `Dl`, waiting for bytes that have not arrived yet.
 struct Reader {
     dl: Arc<Dl>,
     pos: u64,
@@ -484,12 +474,10 @@ struct Reader {
 }
 
 impl Reader {
-    /// Waits until `ready` holds or the download ends; gives up when a command is waiting.
     fn wait_for(&self, ready: impl Fn(&Buf) -> bool) -> io::Result<MutexGuard<'_, Buf>> {
         let mut b = self.dl.buf.lock().unwrap();
         while !ready(&b) && !b.done {
             if self.sh.cmds.load(SeqCst) > 0 {
-                // not ErrorKind::Interrupted: read_exact would retry it
                 return Err(io::Error::other("interrupted"));
             }
             b = self.dl.grew.wait_timeout(b, Duration::from_millis(20)).unwrap().0;
@@ -528,11 +516,6 @@ impl Seek for Reader {
     }
 }
 
-/// Not seekable until the whole file is in: symphonia's probe and FLAC/MP3 seeks jump to the end
-/// of a seekable source, which would wait for the whole download. While it streams, a seek decodes
-/// forward to its target instead.
-// shortcut: a seek far past what has arrived waits for the download to get there; use HTTP Range
-// requests if that is slow on remote servers.
 impl MediaSource for Reader {
     fn is_seekable(&self) -> bool {
         self.dl.buf.lock().unwrap().done
@@ -566,12 +549,11 @@ fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, String> {
     Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: None })
 }
 
-/// Decodes the next packet into `out` as interleaved f32; false at the end of the track.
 fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
     loop {
         let packet = match d.format.next_packet() {
             Ok(Some(p)) => p,
-            _ => return false, // end of file, or a read error, which also ends the track
+            _ => return false,
         };
         if packet.track_id != d.track {
             continue;
@@ -584,7 +566,7 @@ fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
                 }
                 return true;
             }
-            Err(Error::DecodeError(_)) => continue, // skip a corrupt packet, as players do
+            Err(Error::DecodeError(_)) => continue,
             Err(_) => return false,
         }
     }
@@ -594,7 +576,6 @@ fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
 mod tests {
     use super::*;
 
-    /// A 24-bit file must come out sample-for-sample identical: no dither, no rounding.
     #[test]
     fn decodes_24bit_bit_exact() {
         let (rate, channels) = (96_000u32, 2u16);
@@ -605,7 +586,7 @@ mod tests {
         wav.extend((36 + data.len() as u32).to_le_bytes());
         wav.extend(b"WAVEfmt ");
         wav.extend(16u32.to_le_bytes());
-        wav.extend(1u16.to_le_bytes()); // PCM
+        wav.extend(1u16.to_le_bytes());
         wav.extend(channels.to_le_bytes());
         wav.extend(rate.to_le_bytes());
         wav.extend((rate * 6).to_le_bytes());
@@ -625,7 +606,6 @@ mod tests {
         assert_eq!(back, samples);
     }
 
-    /// A 16- or 24-bit PCM WAV file.
     fn wav(rate: u32, bits: u16, channels: u16, data: &[u8]) -> Vec<u8> {
         let align = channels * bits / 8;
         let mut w = Vec::new();
@@ -637,7 +617,6 @@ mod tests {
         w
     }
 
-    /// Serves one request: declares `len` bytes, then sends each part after its pause.
     fn serve(len: usize, parts: Vec<(Duration, Vec<u8>)>) -> String {
         use std::io::Write;
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -658,8 +637,6 @@ mod tests {
         Box::new(Reader { dl: dl.clone(), pos: 0, sh: sh.clone() })
     }
 
-    /// Decoding starts on the first bytes, a seek inside what has arrived does not wait for the rest,
-    /// and the streamed samples are bit-exact.
     #[test]
     fn streams_before_download_ends() {
         let samples: Vec<i32> = (0..96_000 * 2).map(|i: i32| (i.wrapping_mul(7919) & 0xFF_FFFF) - (1 << 23)).collect();
@@ -718,6 +695,33 @@ mod tests {
     }
 
     #[test]
+    fn status_reports_busy_and_ended() {
+        let p = Player::new();
+        p.send(Cmd::Stop);
+        let t = std::time::Instant::now();
+        while p.status().busy && t.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!p.status().busy, "a handled command leaves the engine idle");
+        assert!(!p.status().ended, "nothing was played");
+        p.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100 });
+        p.sh.end.store(0, Relaxed);
+        assert!(p.status().ended);
+        p.sh.busy.store(1, SeqCst);
+        let s = p.status();
+        assert!(s.busy && !s.ended, "a waiting command: the old end says nothing about it");
+    }
+
+    #[test]
+    fn a_play_without_urls_keeps_the_queue() {
+        let mut e = engine(&["a", "b"], 0);
+        e.load(None);
+        assert_eq!(e.queue, ["a", "b"]);
+        e.load(Some(vec!["c".into()]));
+        assert_eq!(e.queue, ["c"]);
+    }
+
+    #[test]
     fn following_by_repeat_mode() {
         let mut e = engine(&["a", "b", "c"], 2);
         let modes = |e: &Engine| (0..3).map(|m| { e.sh.repeat.store(m, Relaxed); e.following() }).collect::<Vec<_>>();
@@ -737,7 +741,7 @@ mod tests {
         assert!(e.can_swap(&urls(&["b", "c", "a"]), 0));
         assert!(!e.can_swap(&urls(&["a", "c", "b"]), 1), "another track at index");
         assert!(!e.can_swap(&urls(&["b"]), 5), "index out of range");
-        e.sh.marks.lock().unwrap()[0].frame = 10; // the decoder is ahead, in a track not heard yet
+        e.sh.marks.lock().unwrap()[0].frame = 10;
         assert!(!e.can_swap(&urls(&["c", "b", "a"]), 1));
     }
 
@@ -756,12 +760,11 @@ mod tests {
         assert_eq!(*e.sh.error.lock().unwrap(), None);
     }
 
-    /// Download, decode and play through the real device, silently. `cargo test -- --ignored`
     #[test]
     #[ignore = "needs an audio output device"]
     fn plays_over_http_on_the_device() {
         let rate = 88_200u32;
-        let wav = wav(rate, 16, 2, &vec![0u8; rate as usize * 4]); // 1 s of 16-bit stereo silence
+        let wav = wav(rate, 16, 2, &vec![0u8; rate as usize * 4]);
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/a.wav", server.local_addr().unwrap());
         thread::spawn(move || {
@@ -775,7 +778,7 @@ mod tests {
 
         let p = Player::new();
         p.set_volume(0.0);
-        p.send(Cmd::Play { urls: vec![url], index: 0, at: 0.0 });
+        p.send(Cmd::Play { urls: Some(vec![url]), index: 0, at: 0.0 });
         thread::sleep(Duration::from_millis(600));
         let s = p.status();
         assert_eq!(s.error, None);

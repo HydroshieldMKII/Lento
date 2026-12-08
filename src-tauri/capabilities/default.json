@@ -4,7 +4,6 @@
     "main"
   ],
   "permissions": [
-    "core:default",
-    "core:window:allow-set-fullscreen"
+    "core:default"
   ]
 }

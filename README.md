@@ -1,33 +1,39 @@
 # Lento
 
-A minimal desktop player for a Plex music library: playlists, recently added, history. Nothing else.
+A minimal, bit-perfect desktop player for your Plex music library. It streams the original file,
+never a transcode, and opens the audio device at the file's own sample rate.
 
-It plays the original file (never a Plex transcode), decodes it in-process and opens the audio
-device at the file's own sample rate and channel count. Nothing in the app resamples, dithers or
-mixes; volume at 100% leaves the samples untouched. Gapless between tracks of the same format.
+![Albums](docs/screenshots/albums.png)
+![A playlist](docs/screenshots/playlist.png)
+![Now playing, with lyrics](docs/screenshots/now-playing.png)
 
-## Run
+## Install
 
-Needs Rust and Node. On Fedora, first `sudo dnf install webkit2gtk4.1-devel alsa-lib-devel dbus-devel`
-(macOS: Xcode command line tools).
+Flatpak (Linux):
 
 ```sh
-npm ci
-npm run tauri dev
+flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml
 ```
 
-On first launch, enter your server URL (`http://<server-ip>:32400`) and your Plex token: in Plex Web,
-open any item, ⋯ → Get Info → View XML, and copy `X-Plex-Token` from the address bar.
+macOS: `npm run tauri build` produces the `.app` and `.dmg`.
 
-## Package
+On first launch, enter your server address (`http://<server-ip>:32400`) and your Plex token
+([how to find it](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)).
 
-- macOS `.app` / `.dmg`: `npm run tauri build`.
-- Flatpak: `flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml`
-  (needs `org.gnome.Sdk//51` and `org.freedesktop.Sdk.Extension.rust-stable//26.08` and `org.freedesktop.Sdk.Extension.node26//26.08`).
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| ← / → | Back / forward 10 s |
+| Ctrl+← / Ctrl+→ (⌘ on macOS) | Previous / next track |
+| / | Open search |
+| Menu key or right click | Track and playlist options |
+| Esc | Close Now playing, the queue or a menu |
 
 ## Bit-perfect on Linux
 
-PipeWire on Fedora runs everything at 48 kHz by default and resamples the rest. Let it follow the track:
+PipeWire resamples everything to 48 kHz by default. To let it follow each track:
 
 ```sh
 mkdir -p ~/.config/pipewire/pipewire.conf.d
@@ -36,10 +42,15 @@ printf 'context.properties = {\n  default.clock.allowed-rates = [ 44100 48000 88
 systemctl --user restart pipewire
 ```
 
-The rate switches only when nothing else is playing at another rate. Keep the system volume at 100%.
-On macOS the app sets the DAC's sample rate itself.
+Keep the system volume at 100%. On macOS, Lento sets the DAC's sample rate itself.
 
-## Test
+## Development
 
-`npm test` and `npm run check` for the UI; `cargo test` in `src-tauri` for the engine (add
-`-- --include-ignored` to also play silence through the real device).
+Requires Rust and Node. On Fedora: `sudo dnf install webkit2gtk4.1-devel alsa-lib-devel dbus-devel`.
+
+```sh
+npm ci
+npm run tauri dev
+npm test && npm run check
+cargo test --manifest-path src-tauri/Cargo.toml
+```

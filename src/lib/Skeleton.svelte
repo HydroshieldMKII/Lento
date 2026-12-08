@@ -4,13 +4,13 @@
 </script>
 
 {#if cards}
-  <ul class="grid" aria-hidden="true">
+  <ul class="grid skeleton" aria-hidden="true">
     {#each rows as i (i)}
       <li><div class="card"><span class="art skel"></span><span class="skel bar" style="width:70%"></span><span class="skel bar" style="width:35%"></span></div></li>
     {/each}
   </ul>
 {:else}
-  <ol class="tracks" aria-hidden="true">
+  <ol class="tracks skeleton" aria-hidden="true">
     {#each rows as i (i)}
       <li>
         <div class="row">

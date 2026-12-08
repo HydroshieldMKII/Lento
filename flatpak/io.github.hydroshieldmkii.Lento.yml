@@ -1,5 +1,5 @@
 id: io.github.hydroshieldmkii.Lento
-runtime: org.gnome.Platform # ships webkit2gtk-4.1, which Tauri 2 needs
+runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
@@ -11,9 +11,9 @@ finish-args:
   - --share=network
   - --socket=wayland
   - --socket=fallback-x11
-  - --socket=pulseaudio # ALSA in the runtime goes through it to PipeWire, at the track's own rate
+  - --socket=pulseaudio
   - --device=dri
-  - --own-name=org.mpris.MediaPlayer2.lento # the OS media center (MPRIS)
+  - --own-name=org.mpris.MediaPlayer2.lento
 modules:
   - name: lento
     buildsystem: simple
@@ -22,8 +22,6 @@ modules:
       env:
         CARGO_HOME: /run/build/lento/cargo
         npm_config_cache: /run/build/lento/npm
-      # shortcut: crates and npm packages are fetched during the build; generate sources with
-      # flatpak-cargo-generator and flatpak-node-generator to publish on Flathub
       build-args:
         - --share=network
     build-commands:
