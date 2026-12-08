@@ -7,7 +7,7 @@ mod system;
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -110,27 +110,43 @@ fn until(what: &str, ready: impl Fn() -> bool) {
     }
 }
 
-struct Stop(Arc<AtomicBool>);
+struct Stop {
+    halt: Arc<AtomicBool>,
+    last: Arc<Mutex<Instant>>,
+    lag: Duration,
+    clipped: Arc<AtomicBool>,
+}
 
 impl Drop for Stop {
     fn drop(&mut self) {
-        self.0.store(true, SeqCst);
+        self.halt.store(true, SeqCst);
+        if self.last.lock().unwrap().elapsed() < self.lag {
+            self.clipped.store(true, SeqCst);
+        }
     }
 }
 
 fn fake_device(sh: &Arc<Shared>, rate: u32, channels: usize) -> Out {
+    lagging_device(sh, rate, channels, Duration::ZERO, Arc::default())
+}
+
+fn lagging_device(sh: &Arc<Shared>, rate: u32, channels: usize, lag: Duration, clipped: Arc<AtomicBool>) -> Out {
     let (prod, mut cons) = ring(rate, channels);
-    let stop = Arc::new(AtomicBool::new(false));
-    let (s, halt) = (sh.clone(), stop.clone());
+    let stop = Stop { halt: Arc::default(), last: Arc::new(Mutex::new(Instant::now())), lag, clipped };
+    let (s, halt, last) = (sh.clone(), stop.halt.clone(), stop.last.clone());
     thread::spawn(move || {
         let mut buf = vec![0.0; 256 * channels];
         while !halt.load(SeqCst) {
+            let before = s.played.load(SeqCst);
             fill(&s, &mut cons, channels, &mut buf);
+            if s.played.load(SeqCst) > before {
+                *last.lock().unwrap() = Instant::now();
+            }
             thread::sleep(Duration::from_millis(1));
         }
     });
     let info = Output { host: "test".into(), device: "fake".into(), rate, channels };
-    Out::new(sh, Box::new(Stop(stop)), prod, info)
+    Out::new(sh, Box::new(stop), prod, info)
 }
 
 fn no_device(_: &Arc<Shared>, _: u32, _: usize) -> Result<Out, String> {

@@ -1,9 +1,12 @@
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::*;
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::super::{Cmd, Mark, Player};
-use super::{fake_device, serve_files, silence, until, wav};
+use super::super::engine::Engine;
+use super::super::{Cmd, Mark, Player, Shared};
+use super::{fake_device, lagging_device, serve_files, silence, until, wav};
 
 fn player() -> Player {
     Player::with_output(|sh, r, c| Ok(fake_device(sh, r, c)))
@@ -37,6 +40,80 @@ fn stop_clears_the_last_error() {
 }
 
 #[test]
+fn stop_closes_the_output_and_the_next_play_reopens_it() {
+    let urls = serve_files(vec![silence(8_000, 0.3)]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    until("the track", || p.status().index == Some(0));
+    assert!(p.audio_info().output.is_some());
+    p.send(Cmd::Stop);
+    until("the stop to be handled", || !p.status().busy);
+    assert!(p.audio_info().output.is_none(), "a stopped player holds no output");
+    play(&p, &urls, 0, 0.0);
+    until("the track again", || p.status().index == Some(0));
+    assert!(p.audio_info().output.is_some());
+    until("the end", || p.status().ended);
+}
+
+#[test]
+fn the_output_closes_after_the_queue_ends_and_the_next_play_reopens_it() {
+    let urls = serve_files(vec![silence(8_000, 0.3), silence(8_000, 0.3)]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    until("the second track", || p.status().index == Some(1));
+    assert!(p.audio_info().output.is_some());
+    until("the end", || p.status().ended);
+    until("the output to close", || p.audio_info().output.is_none());
+    assert!(p.status().ended, "still reported as ended");
+    play(&p, &urls, 0, 0.0);
+    until("the track again", || p.status().index == Some(0));
+    assert!(p.audio_info().output.is_some());
+    until("the end again", || p.status().ended);
+}
+
+fn idle_engine(paused: bool) -> (Engine, mpsc::Sender<Cmd>) {
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.sh.paused.store(paused, Relaxed);
+    e.out = Some(fake_device(&e.sh, 8_000, 2));
+    (e, tx)
+}
+
+#[test]
+fn the_output_outlives_the_device_buffer_after_the_queue_ends() {
+    let (mut e, _tx) = idle_engine(true);
+    let clipped = Arc::new(AtomicBool::new(false));
+    e.out = Some(lagging_device(&e.sh, 8_000, 2, Duration::from_millis(300), clipped.clone()));
+    e.written = e.out.as_mut().unwrap().push(&mut vec![0.0; 1_600]);
+    let sh = e.sh.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(400));
+        sh.paused.store(false, Relaxed);
+    });
+    for _ in 0..4 {
+        if e.out.is_none() {
+            break;
+        }
+        e.step();
+    }
+    assert!(e.out.is_none(), "the output closes once drained");
+    assert!(!clipped.load(SeqCst), "closed while the device still held the last buffer");
+}
+
+#[test]
+fn a_pause_after_the_queue_ends_still_closes_the_output() {
+    let (mut e, _tx) = idle_engine(true);
+    e.step();
+    e.step();
+    assert!(e.out.is_none(), "nothing buffered: a pause holds nothing open");
+    let (mut e, _tx) = idle_engine(true);
+    e.written = e.out.as_mut().unwrap().push(&mut vec![0.0; 200]);
+    e.step();
+    e.step();
+    assert!(e.out.is_some(), "paused with audio still in the ring");
+}
+
+#[test]
 fn plays_a_queue_gaplessly_to_the_end() {
     let urls = serve_files(vec![silence(44_100, 1.0), silence(44_100, 1.0)]);
     let p = player();
@@ -56,6 +133,36 @@ fn reopens_the_output_when_the_rate_changes() {
     until("the 96 kHz track", || p.status().rate == 96_000);
     let out = p.audio_info().output.unwrap();
     assert_eq!((out.host.as_str(), out.rate, out.channels), ("test", 96_000, 2));
+    until("the end", || p.status().ended);
+}
+
+#[test]
+fn the_old_output_stays_open_for_a_grace_before_a_rate_change() {
+    let urls = serve_files(vec![silence(44_100, 0.2), silence(96_000, 0.2)]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    let rate = || p.audio_info().output.map(|o| o.rate);
+    until("the first track to play out", || {
+        let s = p.status();
+        rate() == Some(96_000) || (s.rate == 44_100 && s.position >= 0.2)
+    });
+    let t = Instant::now();
+    until("the 96 kHz output", || rate() == Some(96_000));
+    assert!(t.elapsed() >= Duration::from_millis(300), "reopened {:?} after the last frame", t.elapsed());
+    until("the end", || p.status().ended);
+}
+
+#[test]
+fn a_play_at_another_rate_reopens_the_output_at_once() {
+    let urls = serve_files(vec![silence(44_100, 3.0), silence(96_000, 0.2)]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    let rate = || p.audio_info().output.map(|o| o.rate);
+    until("the first track to play", || rate() == Some(44_100) && p.status().position > 0.1);
+    let t = Instant::now();
+    play(&p, &urls, 1, 0.0);
+    until("the 96 kHz output", || rate() == Some(96_000));
+    assert!(t.elapsed() < Duration::from_millis(200), "reopened {:?} after the play", t.elapsed());
     until("the end", || p.status().ended);
 }
 

@@ -3,12 +3,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::decode::{Dec, next_samples, open_decoder};
 use super::download::{Cache, Reader};
 use super::output::{Open, Out};
 use super::{Cmd, Mark, Shared};
+
+const GRACE: Duration = Duration::from_millis(500);
 
 pub(super) struct Engine {
     rx: Receiver<Cmd>,
@@ -24,6 +26,7 @@ pub(super) struct Engine {
     next_cmd: Option<Cmd>,
     silent_run: usize,
     handling: bool,
+    drained: bool,
 }
 
 impl Engine {
@@ -42,6 +45,7 @@ impl Engine {
             next_cmd: None,
             silent_run: 0,
             handling: false,
+            drained: false,
         }
     }
 
@@ -55,7 +59,7 @@ impl Engine {
         }
     }
 
-    fn step(&mut self) -> bool {
+    pub(super) fn step(&mut self) -> bool {
         self.drop_lost_output();
         let busy = self.dec.is_some() || !self.pending.is_empty();
         let cmd = match self.next_cmd.take() {
@@ -65,11 +69,24 @@ impl Engine {
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => return false,
             },
+            None if self.out.is_some() => match self.rx.recv_timeout(GRACE) {
+                Ok(c) => Some(self.take(c)),
+                Err(RecvTimeoutError::Timeout) => {
+                    let drained = self.sh.played.load(Relaxed) >= self.written;
+                    if drained && self.drained {
+                        self.out = None;
+                    }
+                    self.drained = drained;
+                    return true;
+                }
+                Err(RecvTimeoutError::Disconnected) => return false,
+            },
             None => match self.rx.recv() {
                 Ok(c) => Some(self.take(c)),
                 Err(_) => return false,
             },
         };
+        self.drained = false;
         self.handling = cmd.is_some();
         match cmd {
             Some(Cmd::Queue { urls, index, at }) => {
@@ -83,11 +100,12 @@ impl Engine {
             Some(Cmd::Play { urls, index, at }) => self.restart(urls, index, at),
             Some(Cmd::Stop) => {
                 self.reset();
+                self.out = None;
                 *self.sh.error.lock().unwrap() = None;
             }
             None if !self.pending.is_empty() => {
                 if !self.push() {
-                    self.wait(Duration::from_millis(10));
+                    self.wait();
                 }
             }
             None => self.decode(),
@@ -148,8 +166,9 @@ impl Engine {
         c
     }
 
-    fn wait(&mut self, d: Duration) {
-        match self.rx.recv_timeout(d) {
+    fn wait(&mut self) {
+        let ms = if self.sh.paused.load(Relaxed) { 100 } else { 10 };
+        match self.rx.recv_timeout(Duration::from_millis(ms)) {
             Ok(c) => self.next_cmd = Some(self.take(c)),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => self.next_cmd = Some(Cmd::Stop),
@@ -249,14 +268,18 @@ impl Engine {
         if self.out.as_ref().is_some_and(|o| o.rate == rate && o.channels == channels) {
             return Ok(());
         }
-        while self.out.is_some() && self.sh.played.load(Relaxed) < self.written {
+        let mut drained: Option<Instant> = None;
+        while self.out.is_some() && self.written > 0 && drained.is_none_or(|t| t.elapsed() < GRACE) {
             if self.drop_lost_output() {
                 break;
             }
             if self.next_cmd.is_some() {
                 return Err("interrupted".into());
             }
-            self.wait(Duration::from_millis(10));
+            if self.sh.played.load(Relaxed) >= self.written {
+                drained.get_or_insert_with(Instant::now);
+            }
+            self.wait();
         }
         self.out = None;
         self.written = 0;
