@@ -1,4 +1,5 @@
-import { vi } from 'vitest';
+import { cleanup } from '@testing-library/react';
+import { afterEach, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null), convertFileSrc: (p: string, s: string) => `${s}://${p}` }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
@@ -36,3 +37,5 @@ Element.prototype.animate = function () {
   return a as unknown as Animation;
 };
 Element.prototype.getAnimations = () => [];
+
+afterEach(cleanup);

@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/svelte';
-import App from '../App.svelte';
-import { player } from '../lib/player/player.svelte';
+import { createElement } from 'react';
+import { render, screen, within } from '@testing-library/react';
+import App from '../App';
+import { player } from '../lib/player/player';
 
 export const cfg = { url: 'http://plex', token: 't' };
 
@@ -11,7 +12,7 @@ export async function start(storage: Record<string, string> = {}) {
   player.clear();
   player.repeat = 'off';
   player.shuffle = false;
-  const r = render(App);
+  const r = render(createElement(App));
   await screen.findByText('Mix');
   return r;
 }

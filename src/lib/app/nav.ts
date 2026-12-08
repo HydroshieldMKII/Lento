@@ -1,4 +1,4 @@
-import { tick } from 'svelte';
+import { observableRef } from 'mobx';
 import {
   LABELS,
   loadAlbum,
@@ -15,7 +15,9 @@ import {
   type Route,
   type Sort,
 } from '../api';
-import { player } from '../player/player.svelte';
+import { player } from '../player/player';
+import { observable } from '../store';
+import { afterRender } from '../ui';
 import { keep, pick, saved } from './prefs';
 
 export type Snap = { route: Route; title: string; result: Loaded | null; sort: Sort; anchor: number; np: boolean };
@@ -65,24 +67,28 @@ export function loaderOf(r: Route): Loader | null {
   return null;
 }
 
-export const titleOf = (r: Route) => ('view' in r ? LABELS[r.view] : 'search' in r ? LABELS.search : 'playlist' in r ? r.playlist.title : (r.title ?? ''));
+export function titleOf(r: Route) {
+  if ('view' in r) return LABELS[r.view];
+  if ('search' in r) return LABELS.search;
+  if ('playlist' in r) return r.playlist.title;
+  return r.title ?? '';
+}
 
 export class Nav {
-  cfg = $state<Cfg | null>(null);
-  route = $state.raw<Route>({ view: 'playlists' });
-  root = $state<keyof typeof LABELS>('playlists');
-  trail = $state.raw<Snap[]>([]);
-  ahead = $state.raw<Snap[]>([]);
-  heading = $state('');
-  gridQuery = $state('');
-  result = $state.raw<Loaded | null>(null);
-  error = $state<string | null>(null);
-  loading = $state(false);
-  page = $state<'library' | 'settings'>('library');
-  sort = $state<Sort>(null);
-  nowOpen = $state(false);
-  queueOpen = $state(false);
-  pl = $derived('playlist' in this.route ? this.route.playlist : null);
+  cfg: Cfg | null = null;
+  route: Route = { view: 'playlists' };
+  root: keyof typeof LABELS = 'playlists';
+  trail: Snap[] = [];
+  ahead: Snap[] = [];
+  heading = '';
+  gridQuery = '';
+  result: Loaded | null = null;
+  error: string | null = null;
+  loading = false;
+  page: 'library' | 'settings' = 'library';
+  sort: Sort = null;
+  nowOpen = false;
+  queueOpen = false;
   cache = new Cache();
   held: number | null = null;
   mainEl!: HTMLElement;
@@ -91,6 +97,22 @@ export class Nav {
 
   constructor(cfg: Cfg | null) {
     this.cfg = cfg;
+    observable(this, {
+      cfg: observableRef,
+      route: observableRef,
+      trail: observableRef,
+      ahead: observableRef,
+      result: observableRef,
+      sort: observableRef,
+      cache: false,
+      held: false,
+      mainEl: false,
+      headingEl: false,
+    });
+  }
+
+  get pl() {
+    return 'playlist' in this.route ? this.route.playlist : null;
   }
 
   #remember = (r: Route, x: Loaded) => 'view' in r && this.cache.set(routeKey(r), { x, at: Date.now() });
@@ -105,48 +127,48 @@ export class Nav {
     this.result = ('view' in r ? this.cache.get(routeKey(r))?.x : null) ?? null;
     this.error = null;
     this.mainEl.scrollTop = 0;
-    const l = loaderOf(r);
-    if (this.result && this.cfg && l) {
+    const load = loaderOf(r);
+    if (this.result && this.cfg && load) {
       this.heading = this.result.title;
       this.loading = false;
       ++this.#seq;
-      await tick();
+      await afterRender();
       if (this.#onLibrary()) this.focusTop();
       if ('view' in r && (r.view === 'artists' || r.view === 'albums') && isFresh(this.cache.get(routeKey(r))?.at)) return;
       return this.refresh();
     }
-    this.loading = Boolean(this.cfg) && Boolean(l);
+    this.loading = Boolean(this.cfg) && Boolean(load);
     const seq = ++this.#seq;
     if (!this.cfg) return;
-    if (l) {
+    if (load) {
       try {
-        const x = await l(this.cfg);
+        const loaded = await load(this.cfg);
         if (seq !== this.#seq) return;
-        this.result = x;
-        this.#remember(r, x);
-        this.heading = x.title;
+        this.result = loaded;
+        this.#remember(r, loaded);
+        this.heading = loaded.title;
       } catch (e) {
         if (seq !== this.#seq) return;
         this.error = String(e);
       }
     }
     this.loading = false;
-    await tick();
+    await afterRender();
     if (this.#onLibrary()) this.focusTop();
   };
 
   #onLibrary = () => this.page === 'library';
 
   refresh = async (): Promise<void> => {
-    const l = loaderOf(this.route);
-    if (!this.cfg || this.page !== 'library' || !l) return;
+    const load = loaderOf(this.route);
+    if (!this.cfg || this.page !== 'library' || !load) return;
     if (this.loading) return this.open(this.route);
     const seq = ++this.#seq;
-    const r = await l(this.cfg).catch(() => null);
-    if (r && seq === this.#seq) {
-      this.#remember(this.route, r);
-      this.result = r;
-      this.heading = r.title;
+    const loaded = await load(this.cfg).catch(() => null);
+    if (loaded && seq === this.#seq) {
+      this.#remember(this.route, loaded);
+      this.result = loaded;
+      this.heading = loaded.title;
     }
   };
 
@@ -207,21 +229,34 @@ export class Nav {
     this.route = s.route;
     this.heading = s.title;
     this.result = s.result;
-    await tick();
-    const main = this.mainEl;
-    const ol = s.anchor > 0 && !document.querySelector('#content .grid') && document.querySelector<HTMLElement>('#content ol.tracks');
-    if (ol) main.scrollTop += ol.getBoundingClientRect().top - main.getBoundingClientRect().top + s.anchor * 52 - 88;
-    const li = !ol && s.anchor > 0 && document.querySelectorAll<HTMLElement>('#content li')[s.anchor];
-    if (li) {
-      const chunk = li.closest<HTMLElement>('.grid ul');
-      if (chunk) chunk.style.contentVisibility = 'visible';
-      li.scrollIntoView({ block: 'start' });
-      if (chunk) chunk.style.contentVisibility = '';
-    } else if (!ol) main.scrollTop = 0;
+    await afterRender();
+    this.#scrollToAnchor(s.anchor);
     this.headingEl.focus({ preventScroll: true });
     if (s.np && player.track) this.openNow();
     if (this.pl || routeKey(this.route) === 'view:playlists') void this.refresh();
   };
+
+  #scrollToAnchor(anchor: number) {
+    const main = this.mainEl;
+    if (anchor <= 0) {
+      main.scrollTop = 0;
+      return;
+    }
+    const tracks = !document.querySelector('#content .grid') && document.querySelector<HTMLElement>('#content ol.tracks');
+    if (tracks) {
+      main.scrollTop += tracks.getBoundingClientRect().top - main.getBoundingClientRect().top + anchor * 52 - 88;
+      return;
+    }
+    const li = document.querySelectorAll<HTMLElement>('#content li')[anchor];
+    if (!li) {
+      main.scrollTop = 0;
+      return;
+    }
+    const chunk = li.closest<HTMLElement>('.grid ul');
+    if (chunk) chunk.style.contentVisibility = 'visible';
+    li.scrollIntoView({ block: 'start' });
+    if (chunk) chunk.style.contentVisibility = '';
+  }
 
   nav = (k: keyof typeof LABELS) => {
     this.trail = this.ahead = [];
@@ -237,7 +272,7 @@ export class Nav {
 
   showPage = async (p: 'library' | 'settings') => {
     this.page = p;
-    await tick();
+    await afterRender();
     this.focusTop();
   };
 
@@ -247,6 +282,16 @@ export class Nav {
   };
 
   closeNow = () => (this.nowOpen = false);
+
+  toggleQueue = () => (this.queueOpen = !this.queueOpen);
+  closeQueue = () => (this.queueOpen = false);
+  search = (query: string) => (this.route = { search: query });
+  filter = (query: string) => (this.gridQuery = query);
+  sortBy = (s: Sort) => (this.sort = s);
+  attach = (el: { main?: HTMLElement; heading?: HTMLHeadingElement }) => {
+    if (el.main) this.mainEl = el.main;
+    if (el.heading) this.headingEl = el.heading;
+  };
 
   showing = (r: Route) => this.page === 'library' && !this.nowOpen && routeKey(r) === routeKey(this.route);
 }

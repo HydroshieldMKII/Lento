@@ -1,12 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { autorun } from 'mobx';
 import { artUrlFor, trackArt, type Cfg } from '../api';
-import type { Player } from './player.svelte';
+import type { Player } from './player';
 
 export function mediaControls(player: Player, cfg: () => Cfg | null) {
-  $effect(() => {
-    const t = player.track,
-      c = cfg();
+  const sendTrack = autorun(() => {
+    const t = player.track;
+    const c = cfg();
     if (!t || !c) return;
     const path = trackArt(t);
     invoke('media_track', {
@@ -19,7 +20,7 @@ export function mediaControls(player: Player, cfg: () => Cfg | null) {
   });
 
   let told = { state: '', key: '', t: 0, position: 0 };
-  $effect(() => {
+  const sendState = autorun(() => {
     const state = !player.track ? 'stopped' : player.status.paused ? 'paused' : 'playing';
     const key = player.track?.ratingKey ?? '';
     const position = player.status.position;
@@ -29,16 +30,19 @@ export function mediaControls(player: Player, cfg: () => Cfg | null) {
     invoke('media_state', { state, position }).catch(() => {});
   });
 
-  $effect(() => {
-    const unlisten = listen<[string, number]>('media', ({ payload: [action, secs] }) => {
-      if (action === 'play' || action === 'pause') player.setPaused(action === 'pause');
-      else if (action === 'toggle') {
-        if (player.track) player.setPaused(!player.status.paused);
-      } else if (action === 'next') void player.next();
-      else if (action === 'previous') void player.prev();
-      else if (action === 'seek') void player.seek(secs);
-      else if (action === 'skip') player.skip(secs);
-    });
-    return () => void unlisten.then((f) => f());
+  const unlisten = listen<[string, number]>('media', ({ payload: [action, secs] }) => {
+    if (action === 'play' || action === 'pause') player.setPaused(action === 'pause');
+    else if (action === 'toggle') {
+      if (player.track) player.setPaused(!player.status.paused);
+    } else if (action === 'next') void player.next();
+    else if (action === 'previous') void player.prev();
+    else if (action === 'seek') void player.seek(secs);
+    else if (action === 'skip') player.skip(secs);
   });
+
+  return () => {
+    sendTrack();
+    sendState();
+    void unlisten.then((stop) => stop());
+  };
 }

@@ -6,7 +6,7 @@ const loadPlaylists = vi.fn();
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), loadArtists, loadPlaylists }));
 
-const { Nav } = await import('./nav.svelte');
+const { Nav } = await import('./nav');
 const loaded = { title: 'x' } as Loaded;
 
 function make() {
@@ -17,7 +17,7 @@ function make() {
 
 describe('Nav.open cache', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['Date'] });
     localStorage.clear();
     loadArtists.mockReset().mockResolvedValue(loaded);
     loadPlaylists.mockReset().mockResolvedValue(loaded);

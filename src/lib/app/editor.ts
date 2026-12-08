@@ -10,13 +10,15 @@ import {
   type Playlist,
   type Track,
 } from '../api';
-import type { Nav, Snap } from './nav.svelte';
-import type { Notice } from './notice.svelte';
+import type { Nav, Snap } from './nav';
+import type { Notice } from './notice';
+import { observableRef } from 'mobx';
+import { observable } from '../store';
 
 export type Ask = { kind: 'add'; tracks: Track[]; lists: Playlist[] | null } | { kind: 'rename' | 'delete'; p: Playlist };
 
 export class Editor {
-  ask = $state<Ask | null>(null);
+  ask: Ask | null = null;
 
   private nav: Nav;
   private notice: Notice;
@@ -24,7 +26,10 @@ export class Editor {
   constructor(nav: Nav, notice: Notice) {
     this.nav = nav;
     this.notice = notice;
+    observable(this, { ask: observableRef });
   }
+
+  cancel = () => (this.ask = null);
 
   edit = async (what: string, run: (cfg: Cfg) => Promise<unknown>, done: string) => {
     const cfg = this.nav.cfg;

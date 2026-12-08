@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { playOrder, reorder, scrobble, urlOf, type Cfg, type Repeat, type Status, type Track } from '../api';
+import { observableRef } from 'mobx';
 import { pick } from '../app/prefs';
+import { observable } from '../store';
 
 export type Saved = { source: Track[]; fromLen: number; order: number[]; current: number };
 const fields = [
@@ -23,22 +25,35 @@ const fields = [
 
 export class Player {
   cfg: () => Cfg | null = () => null;
-  source = $state.raw<Track[]>([]);
-  from = $state.raw<Track[]>([]);
-  order = $state.raw<number[]>([]);
-  current = $state<number | null>(null);
-  status = $state<Status>({ index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false });
-  shuffle = $state(false);
-  repeat = $state<Repeat>('off');
-  pending = $state<{ index: number; at: number; quiet?: boolean } | null>(null);
-  queue = $derived(this.order.flatMap((i) => this.source[i] ?? []));
-  track = $derived(this.current == null ? null : (this.queue[this.current] ?? null));
-  hasNext = $derived(this.current != null && (this.current + 1 < this.queue.length || this.repeat === 'all'));
+  source: Track[] = [];
+  from: Track[] = [];
+  order: number[] = [];
+  current: number | null = null;
+  status: Status = { index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false };
+  shuffle = false;
+  repeat: Repeat = 'off';
+  pending: { index: number; at: number; quiet?: boolean } | null = null;
   #sent = false;
   #asked = 0;
   #stopped = 0;
   #scrobbled = false;
   #cmds = 0;
+
+  constructor() {
+    observable(this, { cfg: false, source: observableRef, from: observableRef, order: observableRef, pending: observableRef });
+  }
+
+  get queue() {
+    return this.order.flatMap((i) => this.source[i] ?? []);
+  }
+
+  get track() {
+    return this.current == null ? null : (this.queue[this.current] ?? null);
+  }
+
+  get hasNext() {
+    return this.current != null && (this.current + 1 < this.queue.length || this.repeat === 'all');
+  }
 
   #urls = (cfg: Cfg) => this.queue.map((t) => urlOf(cfg, t));
 
@@ -104,8 +119,16 @@ export class Player {
       else void this.next();
     } else void this.seek(Math.max(0, to));
   };
-  prev = () => this.current != null && (this.status.position > 3 || this.current === 0 ? this.seek(0) : this.start(this.current - 1));
-  next = () => this.hasNext && this.current != null && this.start(this.current + 1 < this.queue.length ? this.current + 1 : 0);
+  prev = () => {
+    if (this.current == null) return;
+    if (this.status.position > 3 || this.current === 0) return this.seek(0);
+    return this.start(this.current - 1);
+  };
+  next = () => {
+    if (!this.hasNext || this.current == null) return;
+    const wrapped = this.current + 1 >= this.queue.length;
+    return this.start(wrapped ? 0 : this.current + 1);
+  };
 
   requeue = () => {
     const cfg = this.cfg();
@@ -179,8 +202,8 @@ export class Player {
       this.#scrobbled = false;
     }
     this.status = s;
-    const cfg = this.cfg(),
-      t = this.track;
+    const cfg = this.cfg();
+    const t = this.track;
     if (cfg && t?.duration && !this.#scrobbled && s.position > (t.duration / 1000) * 0.9) {
       this.#scrobbled = true;
       scrobble(cfg, t).catch(() => {});

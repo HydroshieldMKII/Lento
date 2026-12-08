@@ -1,5 +1,5 @@
-import { player } from '../player/player.svelte';
-import type { Nav } from './nav.svelte';
+import { player } from '../player/player';
+import type { Nav } from './nav';
 
 export function keys(nav: Nav, blocked: () => boolean) {
   let tabbed = false;

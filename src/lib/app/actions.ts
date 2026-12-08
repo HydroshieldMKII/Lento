@@ -1,17 +1,19 @@
 import { api, forgetLyrics, forgetServer, tracksOf, type Cfg, type Playlist, type Route, type Track } from '../api';
 import type { MenuItem } from '../ui';
-import { player } from '../player/player.svelte';
-import type { Editor } from './editor.svelte';
-import { titleOf, type Nav } from './nav.svelte';
-import type { Notice } from './notice.svelte';
+import { player } from '../player/player';
+import type { Editor } from './editor';
+import { titleOf, type Nav } from './nav';
+import type { Notice } from './notice';
 import { saved } from './prefs';
+import { observableRef } from 'mobx';
+import { observable } from '../store';
 
 export type TrackRoute = Exclude<Route, { view: unknown } | { search: string }>;
 
 export class Actions {
-  played = $state<Record<string, number>>(saved('played', {}));
-  menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  plMore = $state(false);
+  played: Record<string, number> = saved('played', {});
+  menu: { x: number; y: number; items: MenuItem[] } | null = null;
+  plMore = false;
 
   private nav: Nav;
   private notice: Notice;
@@ -21,6 +23,7 @@ export class Actions {
     this.nav = nav;
     this.notice = notice;
     this.editor = editor;
+    observable(this, { played: observableRef, menu: observableRef });
   }
 
   toArtist = (t: Track) => {
@@ -85,6 +88,13 @@ export class Actions {
         ...(pos != null && pos !== player.current ? [{ label: 'Remove from queue', run: () => this.dequeue(pos) }] : []),
       ],
     };
+  };
+
+  closeMenu = () => (this.menu = null);
+
+  playlistOptions = (p: Playlist, x: number, y: number) => {
+    this.playlistMenu(p, x, y);
+    this.plMore = true;
   };
 
   playlistMenu = (p: Playlist, x: number, y: number) => {

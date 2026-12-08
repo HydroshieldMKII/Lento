@@ -1,6 +1,12 @@
+import { observable } from '../store';
+
 export class Notice {
-  text = $state('');
+  text = '';
   #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    observable(this);
+  }
 
   show = (text: string, ms = 3500) => {
     this.text = text;

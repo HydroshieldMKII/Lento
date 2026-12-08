@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => p }));
-import { Player } from './player.svelte';
+import { Player } from './player';
 import type { Status, Track } from '../api';
 
 const inv = vi.mocked(invoke);
