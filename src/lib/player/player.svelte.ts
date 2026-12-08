@@ -1,5 +1,25 @@
 import { invoke } from '@tauri-apps/api/core';
 import { playOrder, reorder, scrobble, urlOf, type Cfg, type Repeat, type Status, type Track } from '../api';
+import { pick } from '../app/prefs';
+
+export type Saved = { source: Track[]; fromLen: number; order: number[]; current: number };
+const fields = [
+  'ratingKey',
+  'title',
+  'grandparentTitle',
+  'parentTitle',
+  'duration',
+  'addedAt',
+  'thumb',
+  'playlistItemID',
+  'parentThumb',
+  'grandparentRatingKey',
+  'parentRatingKey',
+  'ratingCount',
+  'viewCount',
+  'grandparentThumb',
+  'Media',
+];
 
 export class Player {
   cfg: () => Cfg | null = () => null;
@@ -62,6 +82,20 @@ export class Player {
     return 'played';
   };
 
+  saved = (): Saved | null =>
+    this.current == null ? null : { source: this.source.map((t) => pick(t, fields)), fromLen: this.from.length, order: this.order, current: this.current };
+
+  resume = (q: Saved, at: number) => {
+    this.source = q.source;
+    this.from = q.source.slice(0, q.fromLen);
+    this.order = q.order;
+    this.current = q.current;
+    this.status.position = at;
+    const d = this.track?.duration;
+    this.#scrobbled = Boolean(d && at > (d / 1000) * 0.9);
+    this.setPaused(true);
+  };
+
   seek = (at: number) => this.current != null && this.start(this.current, at);
   skip = (secs: number) => {
     const to = this.status.position + secs;
@@ -113,6 +147,7 @@ export class Player {
   };
 
   setPaused = (p: boolean) => {
+    if (!p && !this.#sent && this.current != null) this.start(this.current, this.status.position).catch(() => {});
     ++this.#cmds;
     this.status.paused = p;
     invoke('pause', { paused: p }).catch(() => {});
@@ -130,6 +165,7 @@ export class Player {
   };
 
   poll = async () => {
+    if (!this.#sent && this.current != null) return;
     const sent = this.#cmds;
     const s = await invoke<Status>('status');
     if (sent !== this.#cmds) return;

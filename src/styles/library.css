@@ -19,7 +19,7 @@
 .added { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tracks li { position: relative; }
 .more { position: absolute; top: 10px; right: 8px; visibility: hidden; color: var(--muted); }
-.tracks li:hover .more, .tracks li:focus-within .more, .tracks li.menu-open .more { visibility: visible; }
+.tracks li:hover .more, .keys .tracks li:focus-within .more, .tracks li.menu-open .more { visibility: visible; }
 .tracks li.menu-open .row { background: var(--hover); }
 .more:hover { color: var(--text); }
 .hover-play { position: absolute; top: calc(50% - 7px); right: 0; width: 14px; height: 14px; visibility: hidden; }
@@ -58,7 +58,7 @@ li[aria-current="true"] .eq { display: flex; }
 .grid li { position: relative; container-type: inline-size; padding: 6px; margin: -6px; }
 .card-play { position: absolute; right: 14px; top: calc(100cqw - 42px); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); opacity: 0; transition: opacity .16s, transform .16s; }
 .card-more { position: absolute; top: 14px; right: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); opacity: 0; transition: opacity .16s; }
-.grid li:hover :is(.card-play, .card-more), .grid li:focus-within :is(.card-play, .card-more), .grid li.menu-open :is(.card-play, .card-more) { opacity: 1; }
+.grid li:hover :is(.card-play, .card-more), .keys .grid li:focus-within :is(.card-play, .card-more), .grid li.menu-open :is(.card-play, .card-more) { opacity: 1; }
 .card-play:hover { transform: scale(1.06); }
 
 .skel { display: block; border-radius: 4px; background: var(--placeholder); }

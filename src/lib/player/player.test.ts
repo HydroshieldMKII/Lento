@@ -20,6 +20,30 @@ const polled = (p: Player, s: Partial<Status>) => (inv.mockResolvedValueOnce(sta
 beforeEach(() => inv.mockReset().mockResolvedValue(undefined));
 
 describe('player', () => {
+  it('a resumed track is scrobbled once, counting the session before', async () => {
+    const scrobbles = () => inv.mock.calls.filter(([c, a]) => c === 'plex' && (a as { url: string }).url.includes('/:/scrobble')).length;
+    inv.mockResolvedValue(null);
+    for (const [at, n] of [
+      [190, 0],
+      [42, 1],
+    ] as const) {
+      inv.mockClear();
+      const p = make();
+      p.resume({ source: list(1), fromLen: 1, order: [0], current: 0 }, at);
+      p.setPaused(false);
+      await polled(p, { index: 0, position: 191 });
+      expect(scrobbles()).toBe(n);
+    }
+  });
+  it('a resumed queue survives idle polls and starts where it stopped', async () => {
+    const p = make();
+    p.resume({ source: list(3), fromLen: 3, order: [0, 1, 2], current: 1 }, 42);
+    for (let i = 0; i < 3; i++) await polled(p, {});
+    expect([p.current, p.status.paused, keys(p)]).toEqual([1, true, '0 1 2']);
+    p.setPaused(false);
+    expect(inv).toHaveBeenCalledWith('play', expect.objectContaining({ index: 1, at: 42, urls: expect.any(Array) as unknown }));
+    expect(inv.mock.calls.at(-1)).toEqual(['pause', { paused: false }]);
+  });
   it('a start waits for the engine, then takes what it says', async () => {
     const p = make();
     await p.play(list(3), 1, false);

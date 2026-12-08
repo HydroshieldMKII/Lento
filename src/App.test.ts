@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { cfg, nav, row, start } from './test/app';
 import { plexCalls, sent, serve, state } from './test/plex';
 
 beforeEach(() => serve());
+afterEach(() => vi.unstubAllEnvs());
 
 describe('App navigation', () => {
   it('asks for a server first, then shows the playlists', async () => {
@@ -120,6 +121,7 @@ describe('App navigation', () => {
 
   it('shows a load error with a retry, and an empty smart playlist', async () => {
     state.fail = /playlists\?playlistType/;
+    localStorage.clear();
     localStorage.setItem('cfg', JSON.stringify(cfg));
     render(App);
     await screen.findByText('Could not load this view');
@@ -128,5 +130,22 @@ describe('App navigation', () => {
     await fireEvent.click(await screen.findByText('Smart'));
     await screen.findByText('This smart playlist is empty');
     expect(plexCalls().length).toBeGreaterThan(2);
+  });
+
+  it('keeps the native context menu only in text fields', async () => {
+    vi.stubEnv('DEV', false);
+    await start();
+    expect(await fireEvent.contextMenu(document.querySelector('main')!)).toBe(false);
+    expect(await fireEvent.contextMenu(screen.getByRole('searchbox'))).toBe(true);
+    expect(await fireEvent.contextMenu(screen.getAllByRole('slider')[0]!)).toBe(false);
+  });
+
+  it('closes an open card menu on a wheel outside it', async () => {
+    await start();
+    await fireEvent.click(screen.getByRole('button', { name: 'More options for Mix' }));
+    await fireEvent.wheel(screen.getByRole('menu'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await fireEvent.wheel(document.querySelector('main')!);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

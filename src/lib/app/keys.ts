@@ -13,6 +13,9 @@ export function keys(nav: Nav, blocked: () => boolean) {
       tabbed = false;
       document.body.classList.remove('keys');
     },
+    oncontextmenu: (e: MouseEvent) => {
+      if (!import.meta.env.DEV && !(e.target instanceof Element && e.target.closest('input:not([type=range], [type=checkbox]), textarea'))) e.preventDefault();
+    },
     onmouseup: (e: MouseEvent) => {
       if ((e.button !== 3 && e.button !== 4) || blocked() || nav.page !== 'library' || !(e.button === 3 ? nav.trail : nav.ahead).length) return;
       e.preventDefault();

@@ -16,9 +16,44 @@ import {
   type Sort,
 } from '../api';
 import { player } from '../player/player.svelte';
+import { keep, pick, saved } from './prefs';
 
 export type Snap = { route: Route; title: string; result: Loaded | null; sort: Sort; anchor: number; np: boolean };
 type Loader = (cfg: Cfg) => Promise<Loaded>;
+type Cached = { x: Loaded; at: number };
+
+const stored = () => Object.keys(localStorage).filter((k) => k.startsWith('cache:'));
+const card = ['ratingKey', 'title', 'titleSort', 'thumb', 'addedAt', 'lastViewedAt', 'parentTitle', 'parentRatingKey', 'year', 'leafCount'];
+const slim = (x: Loaded): Loaded => (x.kind === 'artists' || x.kind === 'albums' ? ({ ...x, items: x.items.map((i: object) => pick(i, card)) } as Loaded) : x);
+
+const isFresh = (at = -Infinity) => Date.now() - at >= 0 && Date.now() - at < 60_000;
+
+class Cache extends Map<string, Cached> {
+  constructor() {
+    super();
+    for (const k of stored()) {
+      const v = saved<Cached | null>(k, null);
+      if (v?.x && v.at) super.set(k.slice(6), v);
+    }
+  }
+
+  override set(k: string, v: Cached) {
+    const key = `cache:${k}`;
+    const others = stored().reduce((n, o) => n + (o === key ? 0 : (localStorage.getItem(o)?.length ?? 0)), 0);
+    keep(key, JSON.stringify({ ...v, x: slim(v.x) }), 1_200_000 - others);
+    return super.set(k, v);
+  }
+
+  override delete(k: string) {
+    localStorage.removeItem(`cache:${k}`);
+    return super.delete(k);
+  }
+
+  override clear() {
+    stored().forEach((k) => localStorage.removeItem(k));
+    super.clear();
+  }
+}
 
 const views = { playlists: loadPlaylists, recent: loadRecent, history: loadHistory, artists: loadArtists, albums: loadAlbums };
 
@@ -48,7 +83,7 @@ export class Nav {
   nowOpen = $state(false);
   queueOpen = $state(false);
   pl = $derived('playlist' in this.route ? this.route.playlist : null);
-  cache = new Map<string, { x: Loaded; at: number }>();
+  cache = new Cache();
   held: number | null = null;
   mainEl!: HTMLElement;
   headingEl!: HTMLHeadingElement;
@@ -58,7 +93,7 @@ export class Nav {
     this.cfg = cfg;
   }
 
-  #remember = (r: Route, x: Loaded) => 'view' in r && this.cache.set(routeKey(r), { x, at: performance.now() });
+  #remember = (r: Route, x: Loaded) => 'view' in r && this.cache.set(routeKey(r), { x, at: Date.now() });
   focusTop = () => (this.page === 'library' && 'search' in this.route ? document.getElementById('search-field') : this.headingEl)?.focus();
 
   open = async (r: Route) => {
@@ -77,7 +112,7 @@ export class Nav {
       ++this.#seq;
       await tick();
       if (this.#onLibrary()) this.focusTop();
-      if ('view' in r && (r.view === 'artists' || r.view === 'albums') && performance.now() - (this.cache.get(routeKey(r))?.at ?? -Infinity) < 60_000) return;
+      if ('view' in r && (r.view === 'artists' || r.view === 'albums') && isFresh(this.cache.get(routeKey(r))?.at)) return;
       return this.refresh();
     }
     this.loading = Boolean(this.cfg) && Boolean(l);

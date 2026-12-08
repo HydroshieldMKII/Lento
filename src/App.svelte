@@ -7,7 +7,7 @@
   import { keys } from './lib/app/keys';
   import { Nav } from './lib/app/nav.svelte';
   import { Notice } from './lib/app/notice.svelte';
-  import { saved, savedSort, type Grid } from './lib/app/prefs';
+  import { keep, saved, savedSort, type Grid } from './lib/app/prefs';
   import Content from './lib/components/library/Content.svelte';
   import PlaylistDialogs from './lib/components/dialogs/PlaylistDialogs.svelte';
   import Art from './lib/components/layout/Art.svelte';
@@ -18,18 +18,23 @@
   import PlayerBar from './lib/components/player/PlayerBar.svelte';
   import Queue from './lib/components/player/Queue.svelte';
   import { mediaControls } from './lib/player/media.svelte';
-  import { player } from './lib/player/player.svelte';
+  import { player, type Saved } from './lib/player/player.svelte';
 
   const nav = new Nav(saved('cfg', null));
   const notice = new Notice();
   const editor = new Editor(nav, notice);
   const actions = new Actions(nav, notice, editor);
-  const { onkeydown, onfocusin, onpointerdown, onmouseup } = keys(nav, () => Boolean(actions.menu) || Boolean(editor.ask));
+  const { onkeydown, onfocusin, onpointerdown, onmouseup, oncontextmenu } = keys(nav, () => Boolean(actions.menu) || Boolean(editor.ask));
 
   player.cfg = () => nav.cfg;
   player.shuffle = localStorage.getItem('shuffle') === '1';
   const savedRepeat = localStorage.getItem('repeat');
   player.repeat = savedRepeat === 'all' || savedRepeat === 'one' ? savedRepeat : 'off';
+  const { source, order, current = -1, fromLen = 0 } = saved<Partial<Saved> | null>('queue', null) ?? {};
+  const fits = (i: number) => Number.isInteger(i) && i >= 0 && i < (source?.length ?? 0);
+  if (nav.cfg && Array.isArray(source) && Array.isArray(order) && current < order.length && fits(current) && order.every(fits)) {
+    player.resume({ source, order, current, fromLen }, saved('at', 0));
+  } else localStorage.removeItem('queue');
 
   let scrolled = $state(false);
   let served = $state.raw<Cfg | null>(null);
@@ -51,6 +56,8 @@
   $effect(() => {
     localStorage.setItem('shuffle', player.shuffle ? '1' : '0');
   });
+  $effect(() => keep('queue', JSON.stringify(player.saved()), 1_000_000));
+  $effect(() => keep('at', String(player.status.position), 32));
   $effect(() => {
     const c = nav.cfg;
     if (c) {
@@ -116,7 +123,7 @@
   );
 </script>
 
-<svelte:window {onkeydown} {onfocusin} {onpointerdown} {onmouseup} />
+<svelte:window {onkeydown} {onfocusin} {onpointerdown} {onmouseup} {oncontextmenu} />
 
 <Sidebar root={'search' in nav.route ? 'search' : nav.root} settings={nav.page === 'settings'} inert={nav.nowOpen} onnav={nav.nav} onsettings={openSettings} />
 

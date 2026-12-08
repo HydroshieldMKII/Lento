@@ -1,6 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
-import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App.svelte';
 import { player } from './lib/player/player.svelte';
 import { row, start } from './test/app';
 import { sent, serve, state } from './test/plex';
@@ -18,6 +19,20 @@ const playing = async () => {
 };
 
 describe('App player', () => {
+  it('brings the last track back paused at its position after a restart', async () => {
+    await playing();
+    state.status = { ...state.status, position: 60 };
+    await waitFor(() => expect(localStorage.getItem('at')).toBe('60'), { timeout: 2000 });
+    cleanup();
+    player.clear();
+    state.status = { index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false };
+    render(App);
+    await waitFor(() => expect(bar().getByText('Song 1')).toBeTruthy());
+    await fireEvent.click(bar().getByRole('button', { name: 'Play' }));
+    expect(sent('play').at(-1)?.args).toMatchObject({ index: 0, at: 60 });
+    expect(sent('play').at(-1)?.args.urls).toHaveLength(3);
+  });
+
   it('shows the playing track with its format, and drives the controls', async () => {
     await playing();
     await waitFor(() => expect(bar().getByText('FLAC · 96 kHz')).toBeTruthy());

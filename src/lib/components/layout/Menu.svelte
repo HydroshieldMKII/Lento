@@ -21,10 +21,13 @@
       }
       onclose();
     };
+    const wheel = (e: WheelEvent) => el.contains(e.target as Node) || onclose();
     addEventListener('pointerdown', away, true);
+    addEventListener('wheel', wheel, { capture: true, passive: true });
     return () => {
       removeEventListener('pointerdown', away, true);
-      if (document.activeElement === document.body) opener?.focus();
+      removeEventListener('wheel', wheel, true);
+      if (document.activeElement === document.body) opener?.focus({ preventScroll: true });
     };
   });
 
