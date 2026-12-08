@@ -3,6 +3,7 @@ import type { Cfg, Playlist, Track } from './types';
 
 const itemsUri = async (cfg: Cfg, tracks: Track[]) =>
   q(`server://${await machineId(cfg)}/com.plexapp.plugins.library/library/metadata/${tracks.map((t) => t.ratingKey).join(',')}`);
+
 export const addToPlaylist = async (cfg: Cfg, p: Playlist, tracks: Track[]) =>
   api(cfg, `/playlists/${q(p.ratingKey)}/items?uri=${await itemsUri(cfg, tracks)}`, 'PUT');
 export const createPlaylist = async (cfg: Cfg, title: string, tracks: Track[]) =>

@@ -17,6 +17,7 @@ export const track = (k: string, more: object = {}) => ({
 });
 
 const meta = (Metadata: object[]) => ({ MediaContainer: { Metadata } });
+
 export const tracks = [track('1', { playlistItemID: 11 }), track('2', { playlistItemID: 12 }), track('3', { playlistItemID: 13 })];
 export const playlists = [
   { ratingKey: 'p1', title: 'Mix', leafCount: 3, duration: 600_000, composite: '/comp/p1', lastViewedAt: 5 },
@@ -26,9 +27,10 @@ export const artists = [{ ratingKey: 'ar1', title: 'Band', thumb: '/a/1' }];
 export const albums = [{ ratingKey: 'al1', title: 'Record', parentTitle: 'Band', parentRatingKey: 'ar1', year: 2001, thumb: '/b/1' }];
 
 export const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-export const state: { status: Status; fail: RegExp | null } = {
+export const state: { status: Status; fail: RegExp | null; hold: { path: RegExp; until: Promise<unknown> } | null } = {
   status: { index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false },
   fail: null,
+  hold: null,
 };
 
 export function reply(path: string, method = 'GET'): unknown {
@@ -50,6 +52,7 @@ export function reply(path: string, method = 'GET'): unknown {
   if (/^\/library\/metadata\/\d$/.test(path)) return meta(tracks.slice(Number(path.at(-1)) - 1, Number(path.at(-1))));
   if (path.startsWith('/library/metadata/')) return meta(tracks);
   if (path.startsWith('/lyrics/')) return '[00:01.00]first line\n[00:05.00]second line';
+
   if (path.startsWith('/hubs/search')) {
     return {
       MediaContainer: {
@@ -61,19 +64,25 @@ export function reply(path: string, method = 'GET'): unknown {
       },
     };
   }
+
   return null;
 }
 
 export function serve() {
   calls.length = 0;
   state.fail = null;
+  state.hold = null;
   state.status = { index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false };
+
   vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
     const a = (args ?? {}) as Record<string, unknown>;
+
     calls.push({ cmd, args: a });
+    if (cmd === 'plex' && state.hold?.path.test(a.url as string)) await state.hold.until;
     if (cmd === 'plex') return reply((a.url as string).replace('http://plex', ''), typeof a.method === 'string' ? a.method : 'GET');
     if (cmd === 'status') return state.status;
     if (cmd === 'audio_info') return { output: null, hardware: [], rate_matching: [] };
+
     return null;
   });
 }

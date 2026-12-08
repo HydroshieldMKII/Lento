@@ -1,0 +1,8 @@
+{
+  "path": ["src"],
+  "minLines": 6,
+  "minTokens": 60,
+  "threshold": 0,
+  "reporters": ["console"],
+  "silent": true
+}

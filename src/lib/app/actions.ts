@@ -1,132 +1,145 @@
-import { api, forgetLyrics, forgetServer, tracksOf, type Cfg, type Playlist, type Route, type Track } from '../api';
-import type { MenuItem } from '../ui';
-import { player } from '../player/player';
-import type { Editor } from './editor';
-import { titleOf, type Nav } from './nav';
-import type { Notice } from './notice';
-import { saved } from './prefs';
-import { observableRef } from 'mobx';
-import { observable } from '../store';
+import type { QueryClient } from '@tanstack/react-query';
+import { api, forgetServer, routeKey, tracksOf, type Cfg, type Playlist, type Route, type Track } from '../api';
+import { queueOf, type PlayerStore } from '../player/player';
+import { writePref } from '../prefs';
+import { createEditor } from './editor';
+import { forgetLibrary } from './library';
+import { playlistOf, titleOf, type AppStore } from './store';
 
-export type TrackRoute = Exclude<Route, { view: unknown } | { search: string }>;
+type TrackRoute = Exclude<Route, { view: unknown } | { search: string }>;
+export type Actions = ReturnType<typeof createActions>;
 
-export class Actions {
-  played: Record<string, number> = saved('played', {});
-  menu: { x: number; y: number; items: MenuItem[] } | null = null;
-  plMore = false;
+export function createActions(app: AppStore, player: PlayerStore, client: QueryClient, go: (route: Route) => void) {
+  const editor = createEditor(app, player, client);
+  const show = (text: string, ms?: number) => app.getState().show(text, ms);
 
-  private nav: Nav;
-  private notice: Notice;
-  private editor: Editor;
+  const showing = (route: Route) => {
+    const state = app.getState();
 
-  constructor(nav: Nav, notice: Notice, editor: Editor) {
-    this.nav = nav;
-    this.notice = notice;
-    this.editor = editor;
-    observable(this, { played: observableRef, menu: observableRef });
-  }
-
-  toArtist = (t: Track) => {
-    if (t.grandparentRatingKey) void this.nav.go({ artist: t.grandparentRatingKey, title: t.grandparentTitle });
-  };
-  toAlbum = (t: Track) => {
-    if (t.parentRatingKey) void this.nav.go({ album: t.parentRatingKey, title: t.parentTitle });
+    return state.page === 'library' && !state.nowOpen && routeKey(route) === routeKey(state.route);
   };
 
-  markPlayed = (key: string) => {
-    this.played = { ...this.played, [key]: Date.now() };
-    localStorage.setItem('played', JSON.stringify(this.played));
+  const toArtist = (track: Track) => {
+    if (track.grandparentRatingKey) go({ artist: track.grandparentRatingKey, title: track.grandparentTitle });
   };
 
-  play = (list: Track[], index: number, shuffled: boolean) => {
-    if (this.nav.pl) this.markPlayed(this.nav.pl.ratingKey);
-    return player.play(list, index, shuffled);
+  const toAlbum = (track: Track) => {
+    if (track.parentRatingKey) go({ album: track.parentRatingKey, title: track.parentTitle });
   };
 
-  playRoute = async (r: TrackRoute) => {
-    const c = this.nav.cfg;
-    if (!c) return;
+  const playRoute = async (route: TrackRoute) => {
+    const cfg = app.getState().cfg;
+
+    if (!cfg) return;
+
     try {
-      const did = await player.playRoute(() => tracksOf(c, r));
-      if (did === 'played' && 'playlist' in r) this.markPlayed(r.playlist.ratingKey);
-      if (did !== 'empty') return;
+      const outcome = await player.getState().playRoute(() => tracksOf(cfg, route), 'playlist' in route ? route.playlist : null);
+
+      if (outcome === 'played' && 'playlist' in route) app.getState().markPlayed(route.playlist.ratingKey);
+      if (outcome !== 'empty') return;
     } catch {
-      this.notice.show(`Could not play ${titleOf(r)}`, 8000);
+      show(`Could not play ${titleOf(route)}`, 8000);
     }
-    void this.nav.go(r);
+
+    go(route);
   };
 
-  enqueue = (tracks: Track[], asNext: boolean) => {
-    const did = player.enqueue(tracks, asNext);
-    if (did) this.notice.show(did);
+  const enqueue = (tracks: Track[], asNext: boolean) => {
+    const outcome = player.getState().enqueue(tracks, asNext);
+
+    if (outcome) show(outcome);
   };
 
-  dequeue = (pos: number) => player.dequeue(pos) && this.notice.show('Removed from queue');
-  jump = (i: number) =>
-    player.start(i).then(
-      () => player.setPaused(false),
-      () => {},
-    );
-  queueMenu = (i: number, x: number, y: number) => {
-    const t = player.queue[i];
-    if (t) this.trackMenu(t, x, y, null, i);
+  const dequeue = (pos: number) => player.getState().dequeue(pos) && show('Removed from queue');
+
+  const trackMenu = (track: Track, x: number, y: number, owner: string, list: Playlist | null = null, pos: number | null = null) => {
+    const inList = list && !list.smart && track.playlistItemID != null ? list : null;
+
+    app.setState({
+      menu: {
+        owner,
+        x,
+        y,
+        items: [
+          { label: 'Play next', run: () => enqueue([track], true) },
+          { label: 'Add to queue', run: () => enqueue([track], false) },
+          { label: 'Add to playlist…', run: () => void editor.askAdd([track]) },
+          ...(track.grandparentRatingKey && !showing({ artist: track.grandparentRatingKey }) ? [{ label: 'Go to artist', run: () => toArtist(track) }] : []),
+          ...(track.parentRatingKey && !showing({ album: track.parentRatingKey }) ? [{ label: 'Go to album', run: () => toAlbum(track) }] : []),
+          ...(inList ? [{ label: 'Remove from this playlist', danger: true, run: () => void editor.removeTrack(inList, track) }] : []),
+          ...(pos != null && pos !== player.getState().current ? [{ label: 'Remove from queue', run: () => dequeue(pos) }] : []),
+        ],
+      },
+    });
   };
 
-  trackMenu = (t: Track, x: number, y: number, list: Playlist | null = null, pos: number | null = null) => {
-    this.plMore = false;
-    const inList = list && !list.smart && t.playlistItemID != null ? list : null;
-    this.menu = {
-      x,
-      y,
-      items: [
-        { label: 'Play next', run: () => this.enqueue([t], true) },
-        { label: 'Add to queue', run: () => this.enqueue([t], false) },
-        { label: 'Add to playlist…', run: () => void this.editor.askAdd([t]) },
-        ...(t.grandparentRatingKey && !this.nav.showing({ artist: t.grandparentRatingKey }) ? [{ label: 'Go to artist', run: () => this.toArtist(t) }] : []),
-        ...(t.parentRatingKey && !this.nav.showing({ album: t.parentRatingKey }) ? [{ label: 'Go to album', run: () => this.toAlbum(t) }] : []),
-        ...(inList ? [{ label: 'Remove from this playlist', danger: true, run: () => this.editor.removeTrack(inList, t) }] : []),
-        ...(pos != null && pos !== player.current ? [{ label: 'Remove from queue', run: () => this.dequeue(pos) }] : []),
-      ],
-    };
-  };
+  const playlistMenu = (playlist: Playlist, x: number, y: number, owner: string) =>
+    app.setState({
+      menu: {
+        owner,
+        x,
+        y,
+        items: [
+          { label: 'Rename…', run: () => app.setState({ ask: { kind: 'rename', p: playlist } }) },
+          { label: 'Delete…', danger: true, run: () => app.setState({ ask: { kind: 'delete', p: playlist } }) },
+        ],
+      },
+    });
 
-  closeMenu = () => (this.menu = null);
+  return {
+    editor,
+    toArtist,
+    toAlbum,
+    playRoute,
+    enqueue,
+    trackMenu,
+    playlistMenu,
 
-  playlistOptions = (p: Playlist, x: number, y: number) => {
-    this.playlistMenu(p, x, y);
-    this.plMore = true;
-  };
+    play: (list: Track[], index: number, shuffled: boolean) => {
+      const playlist = playlistOf(app.getState().route);
 
-  playlistMenu = (p: Playlist, x: number, y: number) => {
-    this.plMore = false;
-    this.menu = {
-      x,
-      y,
-      items: [
-        { label: 'Play', run: () => void this.playRoute({ playlist: p }) },
-        { label: 'Rename…', run: () => (this.editor.ask = { kind: 'rename', p }) },
-        { label: 'Delete…', danger: true, run: () => (this.editor.ask = { kind: 'delete', p }) },
-      ],
-    };
-  };
+      if (playlist) app.getState().markPlayed(playlist.ratingKey);
 
-  save = async (c: Cfg): Promise<string | null> => {
-    try {
-      if (!(await api(c, '/'))?.MediaContainer) return 'that address is not a Plex server';
-    } catch (e) {
-      return String(e);
-    }
-    const nav = this.nav;
-    const left = nav.page !== 'settings';
-    const old = nav.cfg;
-    if (old?.url !== c.url || old.token !== c.token) player.clear();
-    nav.cfg = c;
-    forgetLyrics();
-    forgetServer();
-    nav.cache.clear();
-    localStorage.setItem('cfg', JSON.stringify(c));
-    if (left) void nav.open(nav.route);
-    else nav.home();
-    return null;
+      return player.getState().play(list, index, shuffled, playlist);
+    },
+
+    jump: (index: number) => {
+      const state = player.getState();
+
+      state.start(index).then(
+        () => state.setPaused(false),
+        () => {},
+      );
+    },
+
+    queueMenu: (index: number, x: number, y: number) => {
+      const track = queueOf(player.getState())[index];
+
+      if (track) trackMenu(track, x, y, `queue:${index}`, null, index);
+    },
+
+    closeMenu: () => app.getState().closeMenu(),
+
+    playlistOptions: (playlist: Playlist, x: number, y: number) => playlistMenu(playlist, x, y, 'playlist-more'),
+
+    save: async (next: Cfg): Promise<string | null> => {
+      try {
+        if (!(await api(next, '/'))?.MediaContainer) return 'that address is not a Plex server';
+      } catch (error) {
+        return String(error);
+      }
+
+      const { page, cfg: old, route } = app.getState();
+
+      if (old?.url !== next.url || old.token !== next.token) player.getState().clear();
+      app.setState({ cfg: next });
+      forgetServer();
+      forgetLibrary(client);
+      writePref('cfg', next);
+      if (page !== 'settings') app.getState().open(route);
+      else app.getState().nav('playlists');
+
+      return null;
+    },
   };
 }

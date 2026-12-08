@@ -1,42 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
-import { coverSrc, trackArt, type Track } from '../../api';
+import { readPref, writePref, type Panel } from '../../prefs';
+import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
-import { refocus } from '../../ui';
+import { useBodyClass } from '../../hooks/useBodyClass';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import TrackList from '../library/TrackList';
 import Lyrics from './Lyrics';
+import type { QueueProps } from './Queue';
 import TrackLink from './TrackLink';
 
-type Props = {
-  track: Track;
-  queue: Track[];
-  current: number;
-  onjump: (i: number) => void;
-  onclose: () => void;
-  onmenu: (i: number, x: number, y: number) => void;
-  onartist?: (t: Track) => void;
-  onalbum?: (t: Track) => void;
+type Props = QueueProps & {
   position: number;
   onseek: (at: number) => void;
   format: string;
+  still?: boolean;
 };
-type Panel = 'queue' | 'lyrics';
 
 function shrink(src: CanvasImageSource, n: number) {
   const c = document.createElement('canvas');
+
   c.width = c.height = n;
   c.getContext('2d')?.drawImage(src, 0, 0, n, n);
+
   return c;
 }
 
 function paint(backdrop: HTMLCanvasElement, soft: HTMLCanvasElement | null) {
   const ctx = backdrop.getContext('2d');
+
   if (!ctx) return;
   backdrop.width = Math.round(innerWidth * devicePixelRatio);
   backdrop.height = Math.round(innerHeight * devicePixelRatio);
+  ctx.clearRect(0, 0, backdrop.width, backdrop.height);
   if (!soft) return;
   const side = Math.max(backdrop.width, backdrop.height) * 1.2;
+
   ctx.drawImage(soft, (backdrop.width - side) / 2, (backdrop.height - side) / 2, side, side);
 }
 
@@ -46,22 +45,28 @@ function useBackdrop(art: string | undefined) {
 
   useEffect(() => {
     const backdrop = ref.current;
+
     if (!backdrop) return;
     let soft: HTMLCanvasElement | null = null;
     const repaint = () => paint(backdrop, soft);
+
     addEventListener('resize', repaint);
     repaint();
     if (!served || !art) return () => removeEventListener('resize', repaint);
     const img = new Image();
+
     img.onload = () => {
       soft = shrink(shrink(shrink(img, 16), 48), 160);
       repaint();
     };
+
     img.onerror = () => {
       soft = null;
       repaint();
     };
+
     img.src = coverSrc(served, art, 104);
+
     return () => {
       img.onload = img.onerror = null;
       removeEventListener('resize', repaint);
@@ -71,28 +76,27 @@ function useBackdrop(art: string | undefined) {
   return ref;
 }
 
-export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, position, onseek, format }: Props) {
-  const [panel, setPanel] = useState<Panel>(() => (localStorage.getItem('np-panel') === 'lyrics' ? 'lyrics' : 'queue'));
+export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, position, onseek, format, still }: Props) {
+  const [panel, setPanel] = useState<Panel>(() => readPref('np-panel'));
+
   const pick = (p: Panel) => {
     setPanel(p);
-    localStorage.setItem('np-panel', p);
+    writePref('np-panel', p);
   };
+
   const art = trackArt(track);
   const backdrop = useBackdrop(art);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     closeRef.current?.focus();
-    document.body.classList.add('now-playing');
-    return () => {
-      document.body.classList.remove('now-playing');
-      void refocus('np-open');
-    };
   }, []);
+
+  useBodyClass('now-playing', true);
 
   return (
     <>
-      <div className="np-bg" aria-hidden="true">
+      <div className={still ? 'np-bg still' : 'np-bg'} aria-hidden="true">
         <canvas ref={backdrop}></canvas>
       </div>
       <button type="button" className="icon-btn np-close" aria-label="Close now playing" ref={closeRef} onClick={onclose}>
@@ -131,6 +135,7 @@ export default function NowPlaying({ track, queue, current, onjump, onclose, onm
               currentIndex={current}
               onplay={onjump}
               follow
+              scope="queue"
               onmenu={onmenu}
               onartist={onartist}
               onalbum={onalbum}

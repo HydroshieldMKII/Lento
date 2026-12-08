@@ -7,8 +7,10 @@ export default function Dialog({ title, onclose, children }: Props) {
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
+
     ref.current?.showModal();
     ref.current?.querySelector('input')?.select();
+
     return () => {
       if (opener?.isConnected) opener.focus();
     };

@@ -9,6 +9,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'eslint.config.js'
+      - '.jscpd.json'
       - 'vite.config.ts'
       - 'tsconfig.json'
       - '.prettierrc.json'
@@ -21,6 +22,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'eslint.config.js'
+      - '.jscpd.json'
       - 'vite.config.ts'
       - 'tsconfig.json'
       - '.prettierrc.json'
@@ -49,5 +51,6 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run check
+      - run: npm run dup
       - run: npm run coverage
       - run: npm run build

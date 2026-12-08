@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import stylistic from '@stylistic/eslint-plugin';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import ts from 'typescript-eslint';
@@ -16,7 +17,16 @@ export default ts.config(
     },
   },
   {
+    plugins: { '@stylistic': stylistic },
     rules: {
+      '@stylistic/padding-line-between-statements': [
+        'error',
+        { blankLine: 'always', prev: '*', next: 'return' },
+        { blankLine: 'always', prev: ['const', 'let'], next: '*' },
+        { blankLine: 'any', prev: ['singleline-const', 'singleline-let'], next: ['singleline-const', 'singleline-let'] },
+        { blankLine: 'always', prev: '*', next: ['block-like', 'multiline-const', 'multiline-let', 'multiline-expression'] },
+        { blankLine: 'always', prev: ['block-like', 'multiline-const', 'multiline-let', 'multiline-expression'], next: '*' },
+      ],
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-console': 'warn',
       'prefer-const': 'error',
@@ -32,6 +42,7 @@ export default ts.config(
       'no-param-reassign': 'error',
     },
   },
+  { files: ['src/lib/components/library/*.tsx'], rules: { 'react-hooks/incompatible-library': 'off' } },
   {
     files: ['**/*.test.{ts,tsx}', 'src/test/**'],
     rules: {

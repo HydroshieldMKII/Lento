@@ -1,6 +1,6 @@
 import { useState, type SubmitEvent } from 'react';
 import type { Playlist, Track } from '../../api';
-import type { Ask } from '../../app/editor';
+import type { Ask } from '../../app/store';
 import Dialog from './Dialog';
 
 type Props = {
@@ -27,10 +27,12 @@ export default function PlaylistDialogs({ ask, onclose, onadd, onrename, ondelet
 
   if (ask.kind === 'add') {
     const { tracks, lists } = ask;
+
     const create = (e: SubmitEvent) => {
       e.preventDefault();
       onadd(null, tracks, name);
     };
+
     return (
       <Dialog title="Add to playlist" onclose={onclose}>
         {!lists && <p className="dialog-note">Loading playlists…</p>}
@@ -55,11 +57,13 @@ export default function PlaylistDialogs({ ask, onclose, onadd, onrename, ondelet
   }
 
   const p = ask.p;
+
   if (ask.kind === 'rename') {
     const save = (e: SubmitEvent) => {
       e.preventDefault();
       onrename(p, name);
     };
+
     return (
       <Dialog title="Rename playlist" onclose={onclose}>
         <form className="dialog-form" onSubmit={save}>

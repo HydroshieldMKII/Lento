@@ -1,78 +1,108 @@
+import { onlineManager, QueryObserver, type QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Loaded } from '../api';
+import type { Loaded, Route } from '../api';
 
 const loadArtists = vi.fn();
 const loadPlaylists = vi.fn();
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), loadArtists, loadPlaylists }));
 
-const { Nav } = await import('./nav');
+const { createQueryClient, forgetLibrary, libraryQuery, persistLibrary, viewOf } = await import('./library');
 const loaded = { title: 'x' } as Loaded;
 
-function make() {
-  const n = new Nav({ url: 'http://plex', token: 't' });
-  n.mainEl = document.createElement('div');
-  return n;
+type Shown = { client: QueryClient; observer: QueryObserver<Loaded> | null; route: Route };
+
+function make(): Shown {
+  const client = createQueryClient();
+
+  persistLibrary(client);
+
+  return { client, observer: null, route: { view: 'playlists' } };
 }
 
-describe('Nav.open cache', () => {
+function show(n: Shown, r: Route) {
+  n.observer?.destroy();
+  n.observer = new QueryObserver(n.client, libraryQuery(r, { url: 'http://plex', token: 't' }));
+  n.observer.subscribe(() => {});
+  n.route = r;
+}
+
+const view = (n: Shown) => viewOf(n.observer!.getCurrentResult(), n.route);
+
+async function open(n: Shown, r: Route) {
+  show(n, r);
+  await vi.waitFor(() => expect(n.client.isFetching()).toBe(0));
+}
+
+describe('library cache', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     localStorage.clear();
     loadArtists.mockReset().mockResolvedValue(loaded);
     loadPlaylists.mockReset().mockResolvedValue(loaded);
   });
+
   afterEach(() => vi.useRealTimers());
 
   it('skips refetching artists under 60 s and refetches after', async () => {
     const n = make();
-    await n.open({ view: 'artists' });
-    await n.open({ view: 'artists' });
+
+    await open(n, { view: 'artists' });
+    await open(n, { view: 'playlists' });
+    await open(n, { view: 'artists' });
     expect(loadArtists).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(60_000);
-    await n.open({ view: 'artists' });
+    vi.advanceTimersByTime(60_001);
+    await open(n, { view: 'playlists' });
+    await open(n, { view: 'artists' });
     expect(loadArtists).toHaveBeenCalledTimes(2);
   });
 
-  it('still refetches on an explicit refresh', async () => {
+  it('still refetches on an explicit reload', async () => {
     const n = make();
-    await n.open({ view: 'artists' });
-    await n.refresh();
+
+    await open(n, { view: 'artists' });
+    await view(n).reload();
     expect(loadArtists).toHaveBeenCalledTimes(2);
   });
 
-  it('refetches artists after the cache is cleared', async () => {
+  it('refetches artists after the library is forgotten', async () => {
     const n = make();
-    await n.open({ view: 'artists' });
-    n.cache.clear();
-    await n.open({ view: 'artists' });
+
+    await open(n, { view: 'artists' });
+    forgetLibrary(n.client);
+    await open(n, { view: 'artists' });
     expect(loadArtists).toHaveBeenCalledTimes(2);
   });
 
-  it('always refetches a cached playlists view', async () => {
+  it('always refetches a cached playlists view, showing the cached one meanwhile', async () => {
     const n = make();
-    await n.open({ view: 'playlists' });
-    await n.open({ view: 'playlists' });
-    expect(loadPlaylists).toHaveBeenCalledTimes(2);
+
+    await open(n, { view: 'playlists' });
+    await open(n, { view: 'artists' });
+    show(n, { view: 'playlists' });
+    expect(view(n).result).toEqual(loaded);
+    expect(view(n).loading).toBe(false);
+    await vi.waitFor(() => expect(loadPlaylists).toHaveBeenCalledTimes(2));
   });
 
   it('keeps the cache across a restart', async () => {
-    await make().open({ view: 'artists' });
+    await open(make(), { view: 'artists' });
     const n = make();
-    await n.open({ view: 'artists' });
+
+    await open(n, { view: 'artists' });
     expect(loadArtists).toHaveBeenCalledTimes(1);
-    expect(n.result).toEqual(loaded);
+    expect(view(n).result).toEqual(loaded);
   });
 
   it('stores only the card fields of artists', async () => {
     loadArtists.mockResolvedValue({ kind: 'artists', items: [{ ratingKey: '1', title: 'A', summary: 'long' }] });
-    await make().open({ view: 'artists' });
+    await open(make(), { view: 'artists' });
     expect((JSON.parse(localStorage.getItem('cache:view:artists')!) as { x: { items: unknown } }).x.items).toEqual([{ ratingKey: '1', title: 'A' }]);
   });
 
   it('refetches artists cached in the future after a clock change', async () => {
     localStorage.setItem('cache:view:artists', JSON.stringify({ x: loaded, at: Date.now() + 3_600_000 }));
-    await make().open({ view: 'artists' });
+    await open(make(), { view: 'artists' });
     expect(loadArtists).toHaveBeenCalledTimes(1);
   });
 
@@ -80,30 +110,70 @@ describe('Nav.open cache', () => {
     localStorage.setItem('cache:view:albums', JSON.stringify({ x: loaded, at: 1, pad: 'x'.repeat(1_199_000) }));
     loadArtists.mockResolvedValue({ kind: 'artists', items: [{ ratingKey: '1', title: 'A'.repeat(5_000) }] });
     const n = make();
-    await n.open({ view: 'artists' });
+
+    await open(n, { view: 'artists' });
     expect(localStorage.getItem('cache:view:artists')).toBeNull();
-    expect(n.cache.has('view:artists')).toBe(true);
+    expect(view(n).result?.kind).toBe('artists');
   });
 
-  it('drops stored entries on delete and clear', async () => {
+  it('drops stored entries when the library is forgotten', async () => {
     const n = make();
-    await n.open({ view: 'artists' });
-    n.cache.delete('view:artists');
+
+    await open(n, { view: 'artists' });
+    await open(n, { view: 'playlists' });
+    forgetLibrary(n.client);
     expect(localStorage.getItem('cache:view:artists')).toBeNull();
-    await n.open({ view: 'playlists' });
-    n.cache.clear();
     expect(localStorage.getItem('cache:view:playlists')).toBeNull();
+  });
+
+  it('keeps the stored entry when its query is garbage collected', async () => {
+    const n = make();
+
+    await open(n, { view: 'artists' });
+    n.observer!.destroy();
+    n.client.removeQueries({ queryKey: ['library', 'view:artists'] });
+    expect(localStorage.getItem('cache:view:artists')).not.toBeNull();
+    forgetLibrary(n.client);
+    expect(localStorage.getItem('cache:view:artists')).toBeNull();
+  });
+
+  it('still fetches while the webview reports offline', async () => {
+    onlineManager.setOnline(false);
+
+    try {
+      await open(make(), { view: 'artists' });
+      expect(loadArtists).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('keeps an entry in memory when storage is full', async () => {
     localStorage.setItem('cache:view:artists', '{}');
+
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
+
     const n = make();
-    await n.open({ view: 'artists' });
+
+    await open(n, { view: 'artists' });
     full.mockRestore();
-    expect(n.cache.get('view:artists')?.x).toEqual(loaded);
+    expect(view(n).result).toEqual(loaded);
     expect(localStorage.getItem('cache:view:artists')).toBeNull();
+  });
+
+  it('shows the error of a failed load, and ignores a failed refetch of shown data', async () => {
+    loadArtists.mockRejectedValueOnce('offline');
+    const n = make();
+
+    await open(n, { view: 'artists' });
+    expect(view(n).error).toBe('offline');
+    await view(n).reload();
+    expect(view(n).error).toBeNull();
+    loadArtists.mockRejectedValueOnce('offline');
+    await view(n).reload();
+    expect(view(n).error).toBeNull();
+    expect(view(n).result).toEqual(loaded);
   });
 });

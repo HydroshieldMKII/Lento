@@ -1,15 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { autorun } from 'mobx';
-import { artUrlFor, trackArt, type Cfg } from '../api';
-import type { Player } from './player';
+import { artUrlFor, trackArt } from '../api';
+import type { AppStore } from '../app/store';
+import { trackOf, type PlayerState, type PlayerStore } from './player';
 
-export function mediaControls(player: Player, cfg: () => Cfg | null) {
-  const sendTrack = autorun(() => {
-    const t = player.track;
-    const c = cfg();
+export function mediaControls(store: PlayerStore, app: AppStore) {
+  const sendTrack = (state: PlayerState) => {
+    const t = trackOf(state);
+    const c = app.getState().cfg;
+
     if (!t || !c) return;
     const path = trackArt(t);
+
     invoke('media_track', {
       title: t.title ?? '',
       artist: t.grandparentTitle ?? '',
@@ -17,23 +19,40 @@ export function mediaControls(player: Player, cfg: () => Cfg | null) {
       duration: t.duration ? t.duration / 1000 : null,
       art: path ? artUrlFor(c, path, 328) : null,
     }).catch(() => {});
-  });
+  };
 
   let told = { state: '', key: '', t: 0, position: 0 };
-  const sendState = autorun(() => {
-    const state = !player.track ? 'stopped' : player.status.paused ? 'paused' : 'playing';
-    const key = player.track?.ratingKey ?? '';
-    const position = player.status.position;
+
+  const sendState = (s: PlayerState) => {
+    const track = trackOf(s);
+    const state = !track ? 'stopped' : s.status.paused ? 'paused' : 'playing';
+    const key = track?.ratingKey ?? '';
+    const position = s.status.position;
     const moved = state !== 'playing' && Math.abs(position - told.position) > 1;
+
     if (state === told.state && key === told.key && !moved && (state !== 'playing' || Date.now() - told.t < 1000)) return;
     told = { state, key, t: Date.now(), position };
     invoke('media_state', { state, position }).catch(() => {});
+  };
+
+  const sync = (s: PlayerState, prev?: PlayerState) => {
+    if (prev?.current !== s.current || prev.source !== s.source || prev.order !== s.order) sendTrack(s);
+    sendState(s);
+  };
+
+  sync(store.getState());
+  const unsubscribe = store.subscribe(sync);
+
+  const unsubscribeCfg = app.subscribe((s, prev) => {
+    if (s.cfg !== prev.cfg) sendTrack(store.getState());
   });
 
   const unlisten = listen<[string, number]>('media', ({ payload: [action, secs] }) => {
+    const player = store.getState();
+
     if (action === 'play' || action === 'pause') player.setPaused(action === 'pause');
     else if (action === 'toggle') {
-      if (player.track) player.setPaused(!player.status.paused);
+      if (trackOf(player)) player.setPaused(!player.status.paused);
     } else if (action === 'next') void player.next();
     else if (action === 'previous') void player.prev();
     else if (action === 'seek') void player.seek(secs);
@@ -41,8 +60,8 @@ export function mediaControls(player: Player, cfg: () => Cfg | null) {
   });
 
   return () => {
-    sendTrack();
-    sendState();
+    unsubscribe();
+    unsubscribeCfg();
     void unlisten.then((stop) => stop());
   };
 }

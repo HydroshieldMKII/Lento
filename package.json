@@ -13,17 +13,20 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "dup": "jscpd"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-virtual": "^3.14.32",
     "@tauri-apps/api": "^2.13.0",
-    "mobx": "^7.1.8",
-    "mobx-react-lite": "^5.1.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@tauri-apps/cli": "^2.13.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
@@ -33,6 +36,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
     "prettier": "^3.10.2",
     "typescript": "^6.0.3",

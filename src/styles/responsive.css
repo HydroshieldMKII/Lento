@@ -9,7 +9,7 @@
   body { grid-template-columns: 64px minmax(0, 1fr); }
   aside { align-items: center; padding: 18px 8px 14px; }
   .brand { padding: 4px 0 20px; }
-  .brand > span:last-child, .nav .label { display: none; }
+  .brand > span:last-child, .nav .label, .origin-label { display: none; }
   .nav { justify-content: center; width: 44px; padding: 0; }
 }
 @media (max-width: 719px) {
@@ -44,9 +44,9 @@
 .link:hover { text-decoration: underline; }
 .byline .link { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .byline .link:hover { text-decoration-color: currentColor; }
-[data-go] { cursor: pointer; }
-.row [data-go] { width: fit-content; max-width: 100%; }
-.row:hover [data-go]:hover { text-decoration: underline; }
+.go { cursor: pointer; }
+.row .go { width: fit-content; max-width: 100%; }
+.row:hover .go:hover { text-decoration: underline; }
 footer .now .a.links { display: flex; min-width: 0; }
 footer .now .a.links > :not(.sep) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
 footer .now .a.links > :last-child { flex-shrink: 10; }

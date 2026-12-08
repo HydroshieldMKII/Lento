@@ -1,15 +1,13 @@
-import { createElement } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
-import { player } from './lib/player/player';
-import { row, start } from './test/app';
+import { mount, player, row, start } from './test/app';
 import { sent, serve, state } from './test/plex';
 
 beforeEach(() => serve());
 
 const bar = () => within(screen.getByRole('contentinfo', { name: 'Player' }));
+
 const playing = async () => {
   await start();
   fireEvent.click(row('Mix'));
@@ -25,9 +23,8 @@ describe('App player', () => {
     state.status = { ...state.status, position: 60 };
     await waitFor(() => expect(localStorage.getItem('at')).toBe('60'), { timeout: 2000 });
     cleanup();
-    player.clear();
     state.status = { index: null, position: 0, rate: 0, paused: false, error: null, busy: false, ended: false };
-    render(createElement(App));
+    mount();
     await waitFor(() => expect(bar().getByText('Song 1')).toBeTruthy());
     fireEvent.click(bar().getByRole('button', { name: 'Play' }));
     expect(sent('play').at(-1)?.args).toMatchObject({ index: 0, at: 60 });
@@ -43,7 +40,7 @@ describe('App player', () => {
     expect(sent('play').at(-1)?.args).toMatchObject({ index: 1 });
     fireEvent.click(bar().getByRole('button', { name: 'Previous' }));
     fireEvent.click(bar().getByRole('button', { name: 'Shuffle' }));
-    expect(player.shuffle).toBe(true);
+    expect(player.getState().shuffle).toBe(true);
     fireEvent.click(bar().getByRole('button', { name: 'Repeat: off' }));
     await waitFor(() => expect(sent('repeat').at(-1)?.args).toEqual({ mode: 'all' }));
     fireEvent.click(bar().getByRole('button', { name: 'Mute' }));
@@ -51,15 +48,44 @@ describe('App player', () => {
     fireEvent.input(bar().getByRole('slider', { name: 'Volume' }), { target: { value: '40' } });
     await waitFor(() => expect(sent('volume').at(-1)?.args).toEqual({ volume: 0.4 }));
     const seek = bar().getByRole('slider', { name: 'Seek' });
+
     fireEvent.input(seek, { target: { value: '30' } });
     fireEvent.change(seek, { target: { value: '30' } });
     expect(sent('play').at(-1)?.args).toMatchObject({ at: 30 });
+  });
+
+  it('seeks once to the final value when a drag ends', async () => {
+    await playing();
+    const seek = bar().getByRole('slider', { name: 'Seek' });
+    const before = sent('play').length;
+
+    fireEvent.pointerDown(seek);
+    fireEvent.change(seek, { target: { value: '20' } });
+    fireEvent.change(seek, { target: { value: '40' } });
+    expect(sent('play')).toHaveLength(before);
+    expect((seek as HTMLInputElement).value).toBe('40');
+    fireEvent.pointerUp(seek);
+    expect(sent('play')).toHaveLength(before + 1);
+    expect(sent('play').at(-1)?.args).toMatchObject({ at: 40 });
+  });
+
+  it('drops a pending drag when the track changes', async () => {
+    await playing();
+    const seek = bar().getByRole('slider', { name: 'Seek' });
+
+    fireEvent.pointerDown(seek);
+    fireEvent.change(seek, { target: { value: '40' } });
+    fireEvent.click(bar().getByRole('button', { name: 'Next' }));
+    state.status = { ...state.status, index: 1, position: 3 };
+    await waitFor(() => expect(bar().getByText('Song 2')).toBeTruthy(), { timeout: 2000 });
+    await waitFor(() => expect(bar().getByRole<HTMLInputElement>('slider', { name: 'Seek' }).value).toBe('3'));
   });
 
   it('opens the queue and Now Playing with lyrics, and closes them', async () => {
     await playing();
     fireEvent.click(bar().getByRole('button', { name: 'Queue' }));
     const queue = await screen.findByRole('complementary', { name: 'Queue' });
+
     fireEvent.contextMenu(within(queue).getByText('Song 2').closest('button')!);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from queue' }));
     await screen.findByText('Removed from queue');
@@ -67,6 +93,7 @@ describe('App player', () => {
     fireEvent.click(within(queue).getByRole('button', { name: 'Close queue' }));
     fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
     const np = await screen.findByRole('region', { name: 'Now playing' });
+
     fireEvent.click(within(np).getByRole('button', { name: 'Lyrics' }));
     await within(np).findByText('first line');
     fireEvent.click(within(np).getByRole('button', { name: 'second line' }));
@@ -76,9 +103,32 @@ describe('App player', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
   });
 
+  it('brings Now Playing back together with the page behind it, without its entrance animation', async () => {
+    await playing();
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    const np = await screen.findByRole('region', { name: 'Now playing' });
+
+    fireEvent.click(within(np).getByRole('button', { name: 'Record' }));
+    await screen.findByText('2001 · 3 tracks · 10 min');
+    expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull();
+    fireEvent.mouseUp(window, { button: 3 });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix');
+    expect(screen.getByRole('region', { name: 'Now playing' })).toBeTruthy();
+    expect(document.querySelector('.np-bg')?.classList.contains('still')).toBe(true);
+  });
+
+  it('closes Now Playing with the mouse back button when there is no page to go back to', async () => {
+    await playing();
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    await screen.findByRole('region', { name: 'Now playing' });
+    fireEvent.mouseUp(window, { button: 3 });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
+  });
+
   it('answers keyboard shortcuts', async () => {
     await playing();
     const presses = sent('pause').length;
+
     fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
     expect(sent('pause').length).toBe(presses + 1);
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
@@ -93,12 +143,56 @@ describe('App player', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Queue' })).toBeNull());
     fireEvent.keyDown(document.body, { key: '/' });
-    await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' });
+    const field = await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' });
+
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('ignores shortcuts while typing and Space on a keyboard-focused button', async () => {
+    await playing();
+    fireEvent.keyDown(document.body, { key: '/' });
+    const field = await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' });
+    const heading = screen.getByRole('heading', { level: 1 }).textContent;
+
+    fireEvent.keyDown(field, { key: '/' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading);
+    const presses = sent('pause').length;
+
+    fireEvent.keyDown(field, { code: 'Space', key: ' ' });
+    expect(sent('pause').length).toBe(presses);
+    const button = bar().getByRole('button', { name: 'Queue' });
+
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    button.focus();
+    fireEvent.keyDown(button, { code: 'Space', key: ' ' });
+    expect(sent('pause').length).toBe(presses);
+  });
+
+  it('returns focus to the button that opened the queue or Now Playing', async () => {
+    await playing();
+    const queueButton = bar().getByRole('button', { name: 'Queue' });
+
+    fireEvent.click(queueButton);
+    const close = await screen.findByRole('button', { name: 'Close queue' });
+
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    fireEvent.click(close);
+    await waitFor(() => expect(document.activeElement).toBe(queueButton));
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    const closeNow = await screen.findByRole('button', { name: 'Close now playing' });
+
+    await waitFor(() => expect(document.activeElement).toBe(closeNow));
+    fireEvent.click(closeNow);
+    await waitFor(() => expect(document.activeElement).toBe(bar().getByRole('button', { name: 'Now playing' })));
   });
 
   it('follows the OS media controls', async () => {
     await playing();
     const handler = vi.mocked(listen).mock.calls.at(-1)![1] as (e: { payload: [string, number] }) => void;
+
     for (const a of ['pause', 'play', 'toggle', 'next', 'previous', 'seek', 'skip'] as const) handler({ payload: [a, 5] });
     expect(sent('pause').length).toBeGreaterThan(2);
     await waitFor(() => expect(sent('media_state').length).toBeGreaterThan(0));

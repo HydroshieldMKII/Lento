@@ -1,10 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { serve, state, track } from '../../test/plex';
-import { player } from '../player/player';
-import { createElement, type ReactElement } from 'react';
+import { createPlayerStore } from '../player/player';
+import { AppProvider } from '../app/provider';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createElement, useLayoutEffect, type ReactElement } from 'react';
+import { createQueryClient } from '../app/library';
 import { SharedContext, type Shared } from '../app/context';
+import { AnchorContext, type Anchor } from '../app/scroll';
 import Menu from './layout/Menu';
 import Sidebar from './layout/Sidebar';
 import CardGrid from './library/CardGrid';
@@ -13,8 +17,16 @@ import Lyrics from './player/Lyrics';
 import AudioInfo from './settings/AudioInfo';
 
 const cfg = { url: 'http://plex', token: 't' };
-const shared: Shared = { menuOpen: false, served: null, cfg };
-const withShared = (el: ReactElement, value = shared) => render(createElement(SharedContext, { value }, el));
+const shared: Shared = { served: null, cfg };
+
+const withShared = (el: ReactElement, value = shared) =>
+  render(createElement(AppProvider, null, createElement(QueryClientProvider, { client: createQueryClient() }, createElement(SharedContext, { value }, el))));
+
+const jumpTo = (root: HTMLElement) =>
+  ((o: ScrollToOptions) => {
+    root.scrollTop = o.top ?? 0;
+    fireEvent.scroll(root);
+  }) as typeof root.scrollTo;
 
 beforeEach(() => serve());
 
@@ -22,6 +34,7 @@ describe('Menu', () => {
   it('moves with the arrow keys, wraps, and closes on Escape, Tab or a click outside', async () => {
     const run = vi.fn();
     const onclose = vi.fn();
+
     render(
       createElement(Menu, {
         x: 10,
@@ -34,7 +47,9 @@ describe('Menu', () => {
         onclose,
       }),
     );
+
     const [one, two, three] = screen.getAllByRole('menuitem') as [HTMLElement, HTMLElement, HTMLElement];
+
     expect(document.activeElement).toBe(one);
     fireEvent.keyDown(one, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(two);
@@ -54,15 +69,14 @@ describe('Menu', () => {
     fireEvent.click(three);
     expect(run).toHaveBeenCalledOnce();
     const opener = document.createElement('button');
+
     opener.setAttribute('aria-expanded', 'true');
     document.body.append(opener);
     fireEvent.pointerDown(opener);
-    fireEvent.click(opener);
-    fireEvent.pointerUp(window);
-    await new Promise((r) => setTimeout(r));
+    expect(onclose).toHaveBeenCalledTimes(3);
     fireEvent.pointerDown(document.body);
     fireEvent.pointerDown(one);
-    expect(onclose).toHaveBeenCalledTimes(5);
+    expect(onclose).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -70,7 +84,8 @@ describe('Sidebar', () => {
   it('marks the current page and navigates', async () => {
     const onnav = vi.fn();
     const onsettings = vi.fn();
-    render(createElement(Sidebar, { root: 'albums', settings: false, inert: false, onnav, onsettings }));
+
+    render(createElement(AppProvider, null, createElement(Sidebar, { root: 'albums', settings: false, inert: false, onnav, onsettings, onopen: vi.fn() })));
     expect(screen.getByRole('button', { name: 'Albums' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -82,35 +97,107 @@ describe('Sidebar', () => {
 describe('TrackList', () => {
   it('renders only the rows near the viewport of a very large list', () => {
     const tracks = Array.from({ length: 10_000 }, (_, i) => track(String(i)));
+
     withShared(createElement(TrackList, { tracks, currentKey: '3', currentIndex: null, onplay: () => {}, follow: true }));
     const rows = screen.getAllByRole('listitem');
+
     expect(rows.length).toBeLessThanOrEqual(64);
     expect(rows[0]!.getAttribute('aria-setsize')).toBe('10000');
     expect(rows[3]!.getAttribute('aria-current')).toBe('true');
   });
 
-  it('moves focus to the list when the focused row leaves the rendered window', async () => {
+  it('keeps the focused row rendered after it scrolls out of range', () => {
     const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+
     withShared(createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {} }));
     const list = screen.getByRole('list');
+
     list.style.overflowY = 'auto';
     const first = screen.getAllByRole('listitem')[0]!.querySelector('button')!;
+
     first.focus();
-    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: -20_000 } as DOMRect);
-    fireEvent.scroll(document.documentElement);
-    fireEvent.scroll(window);
-    expect(document.activeElement === list || document.activeElement === first).toBe(true);
+    list.scrollTop = 20_000;
+    fireEvent.scroll(list);
+    const rows = screen.getAllByRole('listitem');
+
+    expect(rows.length).toBeLessThanOrEqual(64);
+    expect(rows[0]!.getAttribute('aria-posinset')).toBe('1');
+    expect(rows.at(-1)!.getAttribute('aria-posinset')).not.toBe('1');
+    expect(document.activeElement).toBe(first);
+    expect(first.isConnected).toBe(true);
+  });
+
+  it('registers its anchor only when it is the main list', async () => {
+    const slot: { current: Anchor | null } = { current: null };
+    const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+
+    const mount = (anchored: boolean) =>
+      render(
+        createElement(
+          AppProvider,
+          null,
+          createElement(AnchorContext, { value: slot }, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, anchored })),
+        ),
+      );
+
+    mount(false).unmount();
+    expect(slot.current).toBeNull();
+    const view = mount(true);
+    const reg = slot.current!;
+    const root = document.documentElement;
+
+    Object.defineProperty(root, 'scrollHeight', { value: 30_000, configurable: true });
+    root.scrollTo = jumpTo(root);
+    reg.scrollTo(120);
+    await waitFor(() => expect(root.scrollTop).toBe(120 * 52 - 88));
+    expect(reg.anchor()).toBe(120);
+    Reflect.deleteProperty(root, 'scrollTo');
+    Reflect.deleteProperty(root, 'scrollHeight');
+    view.unmount();
+    expect(slot.current).toBeNull();
+  });
+});
+
+describe('TrackList restore', () => {
+  it('applies a wanted row only once the top margin is measured', async () => {
+    const slot: { current: Anchor | null } = { current: null };
+    const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+    const root = document.documentElement;
+
+    const top = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { top: this.tagName === 'OL' ? 200 - root.scrollTop : 0 } as DOMRect;
+    });
+
+    Object.defineProperty(root, 'scrollHeight', { value: 30_000, configurable: true });
+    root.scrollTo = jumpTo(root);
+    const element = createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, anchored: true });
+
+    const Probe = () => {
+      useLayoutEffect(() => slot.current?.scrollTo(120), []);
+
+      return null;
+    };
+
+    render(createElement(AppProvider, null, createElement(AnchorContext, { value: slot }, element, createElement(Probe))));
+    await waitFor(() => expect(root.scrollTop).toBe(200 + 120 * 52 - 88));
+    top.mockRestore();
+    Reflect.deleteProperty(root, 'scrollTo');
+    Reflect.deleteProperty(root, 'scrollHeight');
   });
 });
 
 describe('Lyrics', () => {
   it('shows untimed lyrics, a missing state, and retries a failure', async () => {
     const t = track('1');
+
     vi.mocked(invoke).mockImplementation(async (_c, a) => {
       const url = (a as { url: string }).url;
+
       if (url.endsWith('/library/metadata/1')) return { MediaContainer: { Metadata: [t] } };
+
       return 'plain words\nmore words';
     });
+
     withShared(createElement(Lyrics, { track: t, position: 0, onseek: () => {} }));
     await screen.findByText('plain words');
     serve();
@@ -124,8 +211,14 @@ describe('Lyrics', () => {
 });
 
 describe('AudioInfo', () => {
+  const mount = (store = createPlayerStore(() => null)) => (render(createElement(AppProvider, { store, children: createElement(AudioInfo) })), store);
+  const setRate = (store: ReturnType<typeof createPlayerStore>, rate: number) => act(() => store.setState((s) => ({ status: { ...s.status, rate } })));
+
   it('compares the hardware rate with the file', async () => {
-    player.status = { ...player.status, rate: 96000 };
+    const store = createPlayerStore(() => null);
+
+    setRate(store, 96000);
+
     vi.mocked(invoke).mockResolvedValue({
       output: { host: 'ALSA', device: 'default', rate: 96000, channels: 2 },
       hardware: [
@@ -134,12 +227,13 @@ describe('AudioInfo', () => {
       ],
       rate_matching: ['PULSE_PROP=node.force-rate=0'],
     });
-    render(createElement(AudioInfo));
+
+    mount(store);
     await screen.findByText(/USB · DAC: 96 kHz · S24_3LE · 2 ch · matches the file/);
     expect(screen.getByText(/HDMI: 48 kHz · S16_LE · 2 ch · differs from the file/)).toBeTruthy();
     expect(screen.getByText('96 kHz · 2 ch · 32-bit float · ALSA · default')).toBeTruthy();
     expect(screen.getByText('PULSE_PROP=node.force-rate=0')).toBeTruthy();
-    player.status = { ...player.status, rate: 0 };
+    setRate(store, 0);
     vi.mocked(invoke).mockResolvedValue({ output: null, hardware: [], rate_matching: [] });
     await waitFor(() => expect(screen.getByText('No running device reported')).toBeTruthy(), { timeout: 2000 });
     expect(screen.getByText('Not set')).toBeTruthy();
@@ -147,25 +241,72 @@ describe('AudioInfo', () => {
 
   it('lists two running substreams of one device', async () => {
     const sub = { name: 'USB · DAC', rate: 44100, format: 'S16_LE', channels: 2 };
+
     vi.mocked(invoke).mockResolvedValue({ output: null, hardware: [sub, sub], rate_matching: [] });
-    render(createElement(AudioInfo));
+    mount();
     await waitFor(() => expect(screen.getAllByText(/USB · DAC: 44.1 kHz/)).toHaveLength(2));
   });
 });
 
 describe('CardGrid', () => {
+  it('registers its anchor as a card index and restores to it', async () => {
+    const slot: { current: Anchor | null } = { current: null };
+    const root = document.documentElement;
+
+    Object.defineProperty(root, 'scrollHeight', { value: 200_000, configurable: true });
+    root.scrollTo = jumpTo(root);
+    const card = (n: number) => ({ key: String(n), title: `Card ${n}`, sub: '', thumb: '' });
+    const items = Array.from({ length: 300 }, (_, i) => i);
+
+    const view = render(
+      createElement(
+        AppProvider,
+        null,
+        createElement(
+          AnchorContext,
+          { value: slot },
+          createElement(CardGrid<number>, { items, card, noun: 'albums', onopen() {}, onplay() {}, anchored: true }),
+        ),
+      ),
+    );
+
+    expect(screen.getAllByRole('listitem').length).toBeLessThan(20);
+    slot.current!.scrollTo(150);
+    await waitFor(() => expect(root.scrollTop).toBeGreaterThan(0));
+    expect(slot.current!.anchor()).toBe(150);
+    expect(screen.getByRole('button', { name: 'Card 150' })).toBeTruthy();
+    view.unmount();
+    expect(slot.current).toBeNull();
+    Reflect.deleteProperty(root, 'scrollTo');
+    Reflect.deleteProperty(root, 'scrollHeight');
+  });
+
+  it('keeps the matching cards when filtered and says so when none match', () => {
+    const card = (n: number) => ({ key: String(n), title: `Card ${n}`, sub: '', thumb: '' });
+    const props = { items: [1, 2, 3, 12], card, noun: 'albums', onopen() {}, onplay() {} };
+    const view = withShared(createElement(CardGrid<number>, { ...props, query: 'card 1' }));
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    view.rerender(createElement(AppProvider, null, createElement(CardGrid<number>, { ...props, query: 'zzz' })));
+    expect(screen.getByRole('status').textContent).toBe('No albums match “zzz”');
+  });
+
   it.each([
     [1, 328],
     [2, 480],
   ])('requests covers sized for a pixel ratio of %i', async (ratio, width) => {
     const before = window.devicePixelRatio;
+
     Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true });
+
     try {
       const card = () => ({ key: 'a', title: 'A', sub: '', thumb: '/a/1' });
+
       const { container } = withShared(createElement(CardGrid<number>, { items: [1], card, noun: 'albums', onopen() {}, onplay() {} }), {
         ...shared,
         served: cfg,
       });
+
       await waitFor(() => expect(decodeURIComponent(container.querySelector('img')?.src ?? '')).toContain(`width=${width}&`));
     } finally {
       Object.defineProperty(window, 'devicePixelRatio', { value: before, configurable: true });

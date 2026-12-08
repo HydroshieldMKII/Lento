@@ -11,12 +11,19 @@ class Observer {
 }
 Object.assign(globalThis, { ResizeObserver: Observer, IntersectionObserver: Observer });
 Object.defineProperty(window, 'matchMedia', { value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
+
 Element.prototype.scrollTo = function () {};
+
 Element.prototype.scrollIntoView = function () {};
+
+Element.prototype.setPointerCapture = function () {};
+
 document.elementFromPoint = () => null;
+
 HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
   this.open = true;
 };
+
 HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
   this.open = false;
 };
@@ -33,9 +40,12 @@ Element.prototype.animate = function () {
     playState: 'finished',
     finished: Promise.resolve(),
   };
+
   setTimeout(() => a.onfinish?.());
+
   return a as unknown as Animation;
 };
+
 Element.prototype.getAnimations = () => [];
 
 afterEach(cleanup);

@@ -1,35 +1,38 @@
 import { invoke } from '@tauri-apps/api/core';
-import { autorun } from 'mobx';
 import type { Cfg } from '../api';
-import { keep, saved } from '../app/prefs';
-import type { Player, Saved } from './player';
+import { clearPref, pick, readPref, writePref } from '../prefs';
+import type { PlayerStore } from './player';
 
-function restore(player: Player) {
-  player.shuffle = localStorage.getItem('shuffle') === '1';
-  const repeat = localStorage.getItem('repeat');
-  player.repeat = repeat === 'all' || repeat === 'one' ? repeat : 'off';
+export function restorePlayer(store: PlayerStore, cfg: Cfg | null) {
+  store.setState({ shuffle: readPref('shuffle'), repeat: readPref('repeat') });
 
-  const { source, order, current = -1, fromLen = 0 } = saved<Partial<Saved> | null>('queue', null) ?? {};
+  const { source, order, current = -1, fromLen = 0, origin: o } = readPref('queue') ?? {};
+  const origin = o && typeof o.ratingKey === 'string' && typeof o.title === 'string' ? pick(o, ['ratingKey', 'title', 'smart', 'composite']) : null;
   const inSource = (i: number) => Number.isInteger(i) && i >= 0 && i < (source?.length ?? 0);
   const valid = Array.isArray(source) && Array.isArray(order) && current < order.length && inSource(current) && order.every(inSource);
-  if (player.cfg() && valid) player.resume({ source, order, current, fromLen }, saved('at', 0));
-  else localStorage.removeItem('queue');
+
+  if (cfg && valid) store.getState().resume({ source, order, current, fromLen, origin }, readPref('at'));
+  else clearPref('queue');
 }
 
-export function restorePlayer(player: Player, cfg: () => Cfg | null) {
-  player.cfg = cfg;
-  restore(player);
-}
+type State = ReturnType<PlayerStore['getState']>;
 
-export function persistPlayer(player: Player) {
-  const stops = [
-    autorun(() => localStorage.setItem('shuffle', player.shuffle ? '1' : '0')),
-    autorun(() => {
-      localStorage.setItem('repeat', player.repeat);
-      invoke('repeat', { mode: player.repeat }).catch(() => {});
-    }),
-    autorun(() => keep('queue', JSON.stringify(player.saved()), 1_000_000)),
-    autorun(() => keep('at', String(player.status.position), 32)),
-  ];
-  return () => stops.forEach((stop) => stop());
+export function persistPlayer(store: PlayerStore) {
+  const write = (state: State, prev?: State) => {
+    const changed = (...keys: (keyof State)[]) => !prev || keys.some((k) => state[k] !== prev[k]);
+
+    if (changed('shuffle')) writePref('shuffle', state.shuffle);
+
+    if (changed('repeat')) {
+      writePref('repeat', state.repeat);
+      invoke('repeat', { mode: state.repeat }).catch(() => {});
+    }
+
+    if (changed('source', 'from', 'order', 'current', 'origin')) writePref('queue', state.saved());
+    if (state.status.position !== prev?.status.position) writePref('at', state.status.position);
+  };
+
+  write(store.getState());
+
+  return store.subscribe(write);
 }

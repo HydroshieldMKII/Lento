@@ -1,3 +1,4 @@
+import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { albumCard, albumRoute, artistCard, artistRoute, search, type Track } from '../../api';
 import { useShared } from '../../app/context';
@@ -10,45 +11,38 @@ type Props = {
   onopen: (r: Page) => void;
   onplay: (tracks: Track[], i: number) => void;
   onplaycard: (r: Page) => void;
-  onmenu: (t: Track, x: number, y: number) => void;
+  onmenu: (t: Track, x: number, y: number, owner: string) => void;
   onartist: (t: Track) => void;
   onalbum: (t: Track) => void;
   currentKey: string | null;
 };
-type Found = Awaited<ReturnType<typeof search>> & { q: string };
+
+const useDebounced = (value: string, ms: number) => {
+  const [settled, setSettled] = useState(value);
+
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(value), ms);
+
+    return () => clearTimeout(id);
+  }, [value, ms]);
+
+  return settled;
+};
 
 export default function SearchView({ query, onopen, onplay, onplaycard, onmenu, onartist, onalbum, currentKey }: Props) {
   const { cfg } = useShared();
-  const q = query.trim();
-  const [found, setFound] = useState<Found | null>(null);
-  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const q = useDebounced(query.trim(), 250);
 
-  useEffect(() => {
-    if (!q || !cfg) return;
-    let live = true;
-    const id = setTimeout(() => {
-      search(cfg, q).then(
-        (r) => {
-          if (!live) return;
-          setFound({ ...r, q });
-          setFailedFor(null);
-        },
-        () => {
-          if (!live) return;
-          setFound(null);
-          setFailedFor(q);
-        },
-      );
-    }, 250);
-    return () => {
-      live = false;
-      clearTimeout(id);
-    };
-  }, [q, cfg]);
+  const found = useQuery({
+    queryKey: ['search', q],
+    queryFn: q && cfg ? async () => ({ ...(await search(cfg, q)), q }) : skipToken,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
 
-  const active = Boolean(q && cfg);
-  const res = active ? found : null;
-  const failed = active && failedFor === q;
+  const active = Boolean(query.trim() && cfg);
+  const res = active ? (found.data ?? null) : null;
+  const failed = active && found.isError;
   const none = res && !res.artists.length && !res.albums.length && !res.tracks.length;
   const tracks = res?.tracks ?? [];
 
@@ -77,9 +71,10 @@ export default function SearchView({ query, onopen, onplay, onplaycard, onmenu, 
             currentKey={currentKey}
             currentIndex={null}
             onplay={(i) => onplay(tracks, i)}
-            onmenu={(i, x, y) => {
+            onmenu={(i, x, y, owner) => {
               const t = tracks[i];
-              if (t) onmenu(t, x, y);
+
+              if (t) onmenu(t, x, y, owner);
             }}
             onartist={onartist}
             onalbum={onalbum}

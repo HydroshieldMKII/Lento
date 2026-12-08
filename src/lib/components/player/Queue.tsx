@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'react';
 import type { Track } from '../../api';
-import { refocus } from '../../ui';
 import Icon from '../layout/Icon';
 import TrackList from '../library/TrackList';
 
-type Props = {
+export type QueueProps = {
   track: Track;
   queue: Track[];
   current: number;
@@ -15,13 +14,10 @@ type Props = {
   onalbum?: (t: Track) => void;
 };
 
-export default function Queue({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum }: Props) {
+export default function Queue({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum }: QueueProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    closeRef.current?.focus();
-    return () => void refocus('queue-btn');
-  }, []);
+  useEffect(() => closeRef.current?.focus(), []);
 
   return (
     <aside className="queue-panel" aria-label="Queue">
@@ -37,6 +33,7 @@ export default function Queue({ track, queue, current, onjump, onclose, onmenu, 
         currentIndex={current}
         onplay={onjump}
         follow
+        scope="queue"
         onmenu={onmenu}
         onartist={onartist}
         onalbum={onalbum}

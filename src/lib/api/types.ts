@@ -50,7 +50,7 @@ export type Route =
   | { search: string }
   | { playlist: Playlist }
   | { artist: string; title?: string }
-  | { album: string; title?: string };
+  | { album: string; title?: string; card?: Album };
 export type Card = { key: string; title: string; sub: string; thumb?: string; round?: boolean };
 export type HistoryEntry = { ratingKey: string; type?: string; viewedAt?: number };
 export type Repeat = 'off' | 'all' | 'one';
@@ -61,8 +61,8 @@ export type Loaded =
   | { title: string; summary: string; kind: 'artist'; artist: Artist; top: Track[]; releases: Album[]; items: Track[]; empty: keyof typeof COPY }
   | { title: string; summary: string; kind: 'tracks'; items: Track[]; empty: keyof typeof COPY; cover?: string; albumArtist?: { id: string; title: string } };
 
-export type Section = { key: string; type: string };
-export type Found = Artist & Album & Track;
+type Section = { key: string; type: string };
+type Found = Artist & Album & Track;
 
 export type Container<T> = {
   MediaContainer?: { Metadata?: T[]; Directory?: Section[]; Hub?: { type: string; Metadata?: Found[]; Directory?: Found[] }[]; machineIdentifier?: string };

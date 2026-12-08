@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
-import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
-import { player } from '../../player/player';
+import { usePlayer } from '../../app/provider';
+import { trackOf } from '../../player/player';
 
 type Info = {
   output: { host: string; device: string; rate: number; channels: number } | null;
@@ -11,24 +11,29 @@ type Info = {
 
 const khz = (hz: number) => `${hz / 1000} kHz`;
 
-function AudioInfo() {
+export default function AudioInfo() {
   const [info, setInfo] = useState<Info | null>(null);
 
   useEffect(() => {
     const read = () => invoke<Info>('audio_info').then(setInfo, () => {});
+
     void read();
     const id = setInterval(read, 1000);
+
     return () => clearInterval(id);
   }, []);
 
-  const rate = player.status.rate;
-  const codec = (player.track?.Media?.[0]?.audioCodec ?? '').toUpperCase();
-  const file = player.track && rate ? `${codec} · ${khz(rate)}` : 'Nothing playing';
+  const rate = usePlayer((s) => s.status.rate);
+  const track = usePlayer(trackOf);
+  const codec = (track?.Media?.[0]?.audioCodec ?? '').toUpperCase();
+  const file = track && rate ? `${codec} · ${khz(rate)}` : 'Nothing playing';
   const out = info?.output;
   const hardware = info?.hardware ?? [];
   const matching = info?.rate_matching ?? [];
+
   const match = (hz: number) => {
     if (!rate) return '';
+
     return hz === rate ? ' · matches the file' : ' · differs from the file';
   };
 
@@ -64,5 +69,3 @@ function AudioInfo() {
     </section>
   );
 }
-
-export default observer(AudioInfo);

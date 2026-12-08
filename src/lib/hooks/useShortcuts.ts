@@ -1,0 +1,61 @@
+import { useEffect, useEffectEvent, type RefObject } from 'react';
+import { useAppStore, usePlayerStore } from '../app/provider';
+import type { Navigation } from '../app/nav';
+import { trackOf } from '../player/player';
+
+export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean>) {
+  const app = useAppStore();
+  const store = usePlayerStore();
+
+  const press = useEffectEvent((e: KeyboardEvent) => {
+    const target = e.target;
+
+    if (target instanceof Element && target.closest('dialog, .menu')) return;
+    const nav = app.getState();
+    const typing = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
+
+    if (e.key === '/' && nav.cfg && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      e.preventDefault();
+      navigation.go({ search: '' });
+      if ('search' in app.getState().route) navigation.searchRef.current?.focus();
+
+      return;
+    }
+
+    if (e.key === 'Escape' && nav.nowOpen) {
+      nav.closeNow();
+
+      return;
+    }
+
+    if (e.key === 'Escape' && nav.queueOpen) {
+      nav.closeQueue();
+
+      return;
+    }
+
+    const player = store.getState();
+    const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+
+    if (field || !trackOf(player) || e.repeat) return;
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (e.code === 'Space' && !(target instanceof HTMLButtonElement && keyFocus.current)) player.setPaused(!player.status.paused);
+    else if (e.key === 'ArrowLeft') {
+      if (mod) void player.prev();
+      else player.skip(-10);
+    } else if (e.key === 'ArrowRight') {
+      if (mod) void player.next();
+      else player.skip(10);
+    } else return;
+    e.preventDefault();
+  });
+
+  useEffect(() => {
+    const onkeydown = (e: KeyboardEvent) => press(e);
+
+    addEventListener('keydown', onkeydown);
+
+    return () => removeEventListener('keydown', onkeydown);
+  }, []);
+}

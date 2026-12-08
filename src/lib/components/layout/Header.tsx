@@ -1,14 +1,16 @@
-import { observer } from 'mobx-react-lite';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import type { CardSort, Track } from '../../api';
 import type { Actions } from '../../app/actions';
-import type { Nav } from '../../app/nav';
-import type { Grid } from '../../app/prefs';
+import { useLibrary, type Navigation } from '../../app/nav';
+import { useApp, useAppStore } from '../../app/provider';
+import { playlistOf } from '../../app/store';
+import type { Grid } from '../../prefs';
+import { cardPx } from '../../ui';
 import Art from './Art';
 import Icon from './Icon';
 
 type Props = {
-  nav: Nav;
+  nav: Navigation;
   actions: Actions;
   cardSort: Record<Grid, CardSort>;
   onsort: (k: Grid, v: CardSort) => void;
@@ -22,63 +24,66 @@ function clearOnEscape(e: KeyboardEvent, value: string, clear: () => void) {
   e.preventDefault();
 }
 
-function Header({ nav, actions, cardSort, onsort, shown }: Props) {
-  const library = nav.page === 'library';
-  const result = nav.result;
-  const route = nav.route;
+export default function Header({ nav, actions, cardSort, onsort, shown }: Props) {
+  const { result, loading, error, heading } = useLibrary();
+  const { headingRef, searchRef } = nav;
+  const app = useAppStore();
+  const page = useApp((s) => s.page);
+  const route = useApp((s) => s.route);
+  const cfg = useApp((s) => s.cfg);
+  const trail = useApp((s) => s.trail);
+  const gridQuery = useApp((s) => s.gridQuery);
+  const plOpen = useApp((s) => s.menu?.owner === 'playlist-more');
+  const { search, filter } = app.getState();
+  const pl = playlistOf(route);
+  const library = page === 'library';
   const items = result?.items ?? [];
   const count = library && 'view' in route ? items.length : 0;
   const gridKind = result?.kind === 'grid' || result?.kind === 'artists' || result?.kind === 'albums' ? result.kind : null;
   const filterNoun = gridKind === 'grid' ? 'playlists' : (gridKind ?? '');
-  const showFilter = library && nav.cfg && !nav.loading && !nav.error && items.length > 0;
+  const showFilter = library && cfg && !loading && !error && items.length > 0;
   const playAll = result?.kind === 'artist' ? result.items : shown;
   const detail = library && !('view' in route || 'search' in route);
   const isTopView = 'view' in route && ['playlists', 'artists', 'albums'].includes(route.view);
-  const before = nav.trail.at(-1)?.title || 'Back';
+  const before = trail.at(-1)?.title || 'Back';
   const albumArtist = library && result?.kind === 'tracks' ? result.albumArtist : undefined;
 
   let coverPath: string | undefined;
+
   if (library) {
     if (result?.kind === 'artist') coverPath = result.artist.thumb;
     else if (result?.kind === 'tracks') coverPath = result.cover;
-    else coverPath = nav.pl?.composite;
+    else coverPath = pl?.composite;
   }
 
   const headerClass = [coverPath && 'hero', detail && 'has-cover', 'artist' in route && 'round'].filter(Boolean).join(' ');
 
   const openPlaylistMenu = (e: MouseEvent<HTMLButtonElement>) => {
-    if (!nav.pl) return;
+    if (!pl) return;
     const r = e.currentTarget.getBoundingClientRect();
-    actions.playlistOptions(nav.pl, r.left, r.bottom + 4);
+
+    actions.playlistOptions(pl, r.left, r.bottom + 4);
   };
 
   return (
     <header className={headerClass || undefined}>
       {coverPath && (
         <div className="hero-bg" aria-hidden="true">
-          <Art path={coverPath} px={640} fade={400} />
+          <Art path={coverPath} px={cardPx()} fade={400} />
         </div>
       )}
-      {library && nav.trail.length > 0 && (
-        <button type="button" id="back" aria-label={`Back to ${before}`} onClick={() => void nav.back()}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
+      {library && trail.length > 0 && (
+        <button type="button" id="back" aria-label={`Back to ${before}`} onClick={nav.back}>
+          <Icon name="back" />
           <span>{before}</span>
         </button>
       )}
       <div className="head-main">
-        {detail && <Art path={coverPath} px={640} />}
+        {detail && <Art path={coverPath} px={cardPx()} />}
         <div className="head-text">
           <div className="title-row">
-            <h1
-              id="heading"
-              tabIndex={-1}
-              ref={(el) => {
-                if (el) nav.attach({ heading: el });
-              }}
-            >
-              {nav.page === 'settings' ? 'Settings' : nav.heading}
+            <h1 id="heading" tabIndex={-1} ref={headingRef}>
+              {page === 'settings' ? 'Settings' : heading}
               {count > 0 && (
                 <>
                   {' '}
@@ -86,16 +91,17 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
                 </>
               )}
             </h1>
-            {library && nav.cfg && 'search' in route ? (
+            {library && cfg && 'search' in route ? (
               <input
                 type="search"
                 id="search-field"
+                ref={searchRef}
                 className="filter"
                 aria-label="Search artists, albums and tracks"
                 placeholder="Artists, albums, tracks"
                 value={route.search}
-                onChange={(e) => nav.search(e.target.value)}
-                onKeyDown={(e) => clearOnEscape(e, e.currentTarget.value, () => nav.search(''))}
+                onChange={(e) => search(e.target.value)}
+                onKeyDown={(e) => clearOnEscape(e, e.currentTarget.value, () => search(''))}
               />
             ) : (
               showFilter &&
@@ -116,14 +122,14 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
                     className="filter"
                     aria-label={`Filter ${filterNoun}`}
                     placeholder={`Filter ${filterNoun}`}
-                    value={nav.gridQuery}
-                    onChange={(e) => nav.filter(e.target.value)}
-                    onKeyDown={(e) => clearOnEscape(e, nav.gridQuery, () => nav.filter(''))}
+                    value={gridQuery}
+                    onChange={(e) => filter(e.target.value)}
+                    onKeyDown={(e) => clearOnEscape(e, gridQuery, () => filter(''))}
                   />
                 </>
               )
             )}
-            {library && ((nav.pl && !nav.loading) || playAll.length > 0) && (
+            {library && ((pl && !loading) || playAll.length > 0) && (
               <div className="header-actions">
                 {playAll.length > 0 && (
                   <>
@@ -137,14 +143,12 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
                       id="shuffle-all"
                       onClick={() => void actions.play(playAll, Math.floor(Math.random() * playAll.length), true)}
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
-                      </svg>
+                      <Icon name="shuffle" />
                       Shuffle
                     </button>
                   </>
                 )}
-                {nav.pl && (
+                {pl && (
                   <button
                     type="button"
                     className="icon-btn"
@@ -152,8 +156,8 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
                     aria-label="Playlist options"
                     title="Playlist options"
                     aria-haspopup="menu"
-                    aria-expanded={actions.plMore && Boolean(actions.menu)}
-                    onClick={openPlaylistMenu}
+                    aria-expanded={plOpen}
+                    onClick={plOpen ? actions.closeMenu : openPlaylistMenu}
                   >
                     <Icon name="more" />
                   </button>
@@ -163,13 +167,13 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
           </div>
           {albumArtist && (
             <p className="byline">
-              <button type="button" className="link" onClick={() => void nav.go({ artist: albumArtist.id, title: albumArtist.title })}>
+              <button type="button" className="link" onClick={() => nav.go({ artist: albumArtist.id, title: albumArtist.title })}>
                 {albumArtist.title}
               </button>
             </p>
           )}
           {!isTopView && (
-            <p id="summary" hidden={nav.page === 'settings'}>
+            <p id="summary" hidden={page === 'settings'}>
               {result?.summary ?? ''}
             </p>
           )}
@@ -178,5 +182,3 @@ function Header({ nav, actions, cardSort, onsort, shown }: Props) {
     </header>
   );
 }
-
-export default observer(Header);

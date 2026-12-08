@@ -19,14 +19,18 @@ export const playable = (list: Track[]) => list.filter((t) => onServer(t.Media?.
 
 export const perServer = <T>(load: (cfg: Cfg) => Promise<T>) => {
   let memo: { url: string; p: Promise<T> } | null = null;
+
   const get = (cfg: Cfg) => {
     if (memo?.url !== cfg.url) {
       const p = load(cfg);
+
       memo = { url: cfg.url, p };
       p.catch(() => memo?.p === p && (memo = null));
     }
+
     return memo.p;
   };
+
   return Object.assign(get, { forget: () => (memo = null) });
 };
 

@@ -16,6 +16,7 @@ export default function Skeleton({ cards }: { cards: boolean }) {
       </ul>
     );
   }
+
   return (
     <ol className="tracks skeleton" aria-hidden="true">
       {rows.map((i) => (

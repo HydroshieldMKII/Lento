@@ -39,11 +39,11 @@ describe('App navigation', () => {
     fireEvent.click(row('Song 2'));
     expect(sent('play').at(-1)?.args).toMatchObject({ index: 1, at: 0 });
     fireEvent.click(screen.getByRole('button', { name: /Back to Playlists/ }));
-    await screen.findByText('Mix');
+    await waitFor(() => row('Mix'));
     fireEvent.mouseUp(window, { button: 4 });
     await screen.findByText('Song 1');
     fireEvent.mouseUp(window, { button: 3 });
-    await screen.findByText('Mix');
+    await waitFor(() => row('Mix'));
   });
 
   it('plays everything and shuffles from a playlist header', async () => {
@@ -73,12 +73,14 @@ describe('App navigation', () => {
     fireEvent.click(row('Band'));
     await screen.findByRole('heading', { name: 'Popular' });
     expect(screen.getByRole('heading', { name: 'Releases' })).toBeTruthy();
+
     fireEvent.click(
       screen
         .getAllByText('Record')
         .find((e) => e.closest('.card'))!
         .closest('button')!,
     );
+
     await screen.findByText('2001 · 3 tracks · 10 min');
     fireEvent.click(screen.getByRole('button', { name: 'Band' }));
     await screen.findByRole('heading', { name: 'Popular' });
@@ -98,9 +100,11 @@ describe('App navigation', () => {
   it('sorts and filters a card grid', async () => {
     await start();
     const select = screen.getByRole('combobox', { name: 'Sort playlists' });
+
     fireEvent.change(select, { target: { value: 'title' } });
     expect(localStorage.getItem('sort:grid')).toBe('title');
     const filter = screen.getByRole('searchbox', { name: 'Filter playlists' });
+
     fireEvent.input(filter, { target: { value: 'zzz' } });
     await screen.findByText('No playlists match “zzz”');
     fireEvent.keyDown(filter, { key: 'Escape' });
@@ -111,6 +115,7 @@ describe('App navigation', () => {
     await start();
     fireEvent.click(nav('Search'));
     const field = await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' });
+
     fireEvent.input(field, { target: { value: 'band' } });
     await screen.findByText('Song 1', {}, { timeout: 2000 });
     expect(screen.getByRole('heading', { name: 'Artists' })).toBeTruthy();
@@ -139,6 +144,24 @@ describe('App navigation', () => {
     expect(fireEvent.contextMenu(document.querySelector('main')!)).toBe(false);
     expect(fireEvent.contextMenu(screen.getByRole('searchbox'))).toBe(true);
     expect(fireEvent.contextMenu(screen.getAllByRole('slider')[0]!)).toBe(false);
+  });
+
+  it('closes a menu when its opener is pressed again, and opens one menu at a time', async () => {
+    await start();
+    const more = (name: string) => screen.getByRole('button', { name: `More options for ${name}` });
+
+    fireEvent.click(more('Mix'));
+    expect(more('Mix').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.pointerDown(more('Mix'));
+    fireEvent.click(more('Mix'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(more('Mix').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more('Mix'));
+    fireEvent.pointerDown(more('Smart'));
+    fireEvent.click(more('Smart'));
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(more('Mix').getAttribute('aria-expanded')).toBe('false');
+    expect(more('Smart').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('closes an open card menu on a wheel outside it', async () => {

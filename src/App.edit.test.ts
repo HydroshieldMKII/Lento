@@ -10,6 +10,7 @@ const openMix = async () => {
   fireEvent.click(row('Mix'));
   await screen.findByText('Song 1');
 };
+
 const menuItem = (name: string) => screen.getByRole('menuitem', { name });
 
 describe('App editing', () => {
@@ -65,6 +66,7 @@ describe('App editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Playlist options' }));
     fireEvent.click(menuItem('Rename…'));
     const name = await screen.findByLabelText('Name');
+
     fireEvent.input(name, { target: { value: 'Renamed' } });
     fireEvent.submit(name.closest('form')!);
     await screen.findByText('Renamed to Renamed');
@@ -76,11 +78,11 @@ describe('App editing', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Playlists'));
   });
 
-  it('plays, renames and deletes from a playlist card menu', async () => {
+  it('renames and deletes from a playlist card menu, which has no Play item', async () => {
     await start();
     fireEvent.contextMenu(row('Mix'));
-    fireEvent.click(menuItem('Play'));
-    await waitFor(() => expect(sent('play').length).toBe(1));
+    expect(screen.queryByRole('menuitem', { name: 'Play' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'More options for Mix' }));
     fireEvent.click(menuItem('Rename…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));

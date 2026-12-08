@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import {
   addToPlaylist,
   createPlaylist,
@@ -5,100 +6,111 @@ import {
   loadPlaylists,
   removeFromPlaylist,
   renamePlaylist,
-  routeKey,
   type Cfg,
+  type Loaded,
   type Playlist,
+  type Route,
   type Track,
 } from '../api';
-import type { Nav, Snap } from './nav';
-import type { Notice } from './notice';
-import { observableRef } from 'mobx';
-import { observable } from '../store';
+import type { PlayerStore } from '../player/player';
+import { libraryKey } from './library';
+import { playlistOf, type AppStore, type Snap } from './store';
 
-export type Ask = { kind: 'add'; tracks: Track[]; lists: Playlist[] | null } | { kind: 'rename' | 'delete'; p: Playlist };
+export function createEditor(app: AppStore, player: PlayerStore, client: QueryClient) {
+  const invalidate = (r: Route) => client.invalidateQueries({ queryKey: libraryKey(r) });
 
-export class Editor {
-  ask: Ask | null = null;
+  const edit = async (what: string, run: (cfg: Cfg) => Promise<unknown>, done: string) => {
+    const { cfg, show } = app.getState();
 
-  private nav: Nav;
-  private notice: Notice;
-
-  constructor(nav: Nav, notice: Notice) {
-    this.nav = nav;
-    this.notice = notice;
-    observable(this, { ask: observableRef });
-  }
-
-  cancel = () => (this.ask = null);
-
-  edit = async (what: string, run: (cfg: Cfg) => Promise<unknown>, done: string) => {
-    const cfg = this.nav.cfg;
     if (!cfg) return false;
+
     try {
       await run(cfg);
-      this.nav.cache.delete('view:playlists');
-      this.notice.show(done);
+      void invalidate({ view: 'playlists' });
+      show(done);
+
       return true;
-    } catch (e) {
-      this.notice.show(`Could not ${what}: ${String(e)}`, 8000);
+    } catch (error) {
+      show(`Could not ${what}: ${String(error)}`, 8000);
+
       return false;
     }
   };
 
-  askAdd = async (tracks: Track[]) => {
-    this.ask = { kind: 'add', tracks, lists: null };
-    const asked = this.ask;
-    const cfg = this.nav.cfg;
-    const lists = cfg
-      ? await loadPlaylists(cfg)
-          .then((r) => (r.items as Playlist[]).filter((p) => !p.smart))
-          .catch((): Playlist[] => [])
-      : [];
-    if (this.ask === asked) this.ask = { ...this.ask, lists };
-  };
+  return {
+    cancel: () => app.setState({ ask: null }),
 
-  addTo = async (p: Playlist | null, tracks: Track[], typed: string) => {
-    const name = typed.trim();
-    if (!p && !name) return;
-    this.ask = null;
-    const ok = p
-      ? await this.edit('add to the playlist', (cfg) => addToPlaylist(cfg, p, tracks), `Added to ${p.title}`)
-      : await this.edit('create the playlist', (cfg) => createPlaylist(cfg, name, tracks), `Created ${name}`);
-    if (ok && (routeKey(this.nav.route) === 'view:playlists' || (p && this.nav.pl?.ratingKey === p.ratingKey))) void this.nav.refresh();
-  };
+    askAdd: async (tracks: Track[]) => {
+      const asked = { kind: 'add' as const, tracks, lists: null };
 
-  removeTrack = async (p: Playlist, t: Track) => {
-    if (await this.edit('remove the track', (cfg) => removeFromPlaylist(cfg, p, t), `Removed from ${p.title}`)) void this.nav.refresh();
-  };
+      app.setState({ ask: asked });
+      const cfg = app.getState().cfg;
 
-  rename = async (p: Playlist, typed: string) => {
-    const title = typed.trim();
-    this.ask = null;
-    if (!title || title === p.title) return;
-    if (!(await this.edit('rename the playlist', (cfg) => renamePlaylist(cfg, p, title), `Renamed to ${title}`))) return;
-    const renamed = { ...p, title };
-    const renameIn = (l: Snap[]) =>
-      l.map((s) => ('playlist' in s.route && s.route.playlist.ratingKey === p.ratingKey ? { ...s, route: { playlist: renamed }, title } : s));
-    const nav = this.nav;
-    nav.trail = renameIn(nav.trail);
-    nav.ahead = renameIn(nav.ahead);
-    if (nav.pl?.ratingKey === p.ratingKey) {
-      nav.route = { playlist: renamed };
-      nav.heading = title;
-    } else void nav.refresh();
-  };
+      const lists = cfg
+        ? await loadPlaylists(cfg)
+            .then((result) => (result.items as Playlist[]).filter((playlist) => !playlist.smart))
+            .catch((): Playlist[] => [])
+        : [];
 
-  remove = async (p: Playlist) => {
-    this.ask = null;
-    if (!(await this.edit('delete the playlist', (cfg) => deletePlaylist(cfg, p), `Deleted ${p.title}`))) return;
-    const nav = this.nav;
-    if (nav.pl?.ratingKey === p.ratingKey) {
-      nav.home();
-      return;
-    }
-    const other = (s: Snap) => !('playlist' in s.route && s.route.playlist.ratingKey === p.ratingKey);
-    nav.trail = nav.trail.filter(other);
-    nav.ahead = nav.ahead.filter(other);
-    void nav.refresh();
+      if (app.getState().ask === asked) app.setState({ ask: { ...asked, lists } });
+    },
+
+    addTo: async (playlist: Playlist | null, tracks: Track[], typed: string) => {
+      const name = typed.trim();
+
+      if (!playlist && !name) return;
+      app.setState({ ask: null });
+
+      const ok = playlist
+        ? await edit('add to the playlist', (cfg) => addToPlaylist(cfg, playlist, tracks), `Added to ${playlist.title}`)
+        : await edit('create the playlist', (cfg) => createPlaylist(cfg, name, tracks), `Created ${name}`);
+
+      if (ok && playlist) void invalidate({ playlist });
+    },
+
+    removeTrack: async (playlist: Playlist, track: Track) => {
+      if (await edit('remove the track', (cfg) => removeFromPlaylist(cfg, playlist, track), `Removed from ${playlist.title}`)) void invalidate({ playlist });
+    },
+
+    rename: async (playlist: Playlist, typed: string) => {
+      const title = typed.trim();
+
+      app.setState({ ask: null });
+      if (!title || title === playlist.title) return;
+      if (!(await edit('rename the playlist', (cfg) => renamePlaylist(cfg, playlist, title), `Renamed to ${title}`))) return;
+      const renamed = { ...playlist, title };
+      const { origin } = player.getState();
+
+      if (origin?.ratingKey === playlist.ratingKey) player.setState({ origin: { ...origin, title } });
+
+      const renameIn = (list: Snap[]) =>
+        list.map((snap) =>
+          'playlist' in snap.route && snap.route.playlist.ratingKey === playlist.ratingKey ? { ...snap, route: { playlist: renamed }, title } : snap,
+        );
+
+      const { trail, ahead, route } = app.getState();
+
+      app.setState({ trail: renameIn(trail), ahead: renameIn(ahead) });
+      if (playlistOf(route)?.ratingKey !== playlist.ratingKey) return;
+      client.setQueryData<Loaded>(libraryKey({ playlist: renamed }), (data) => data && { ...data, title });
+      app.setState({ route: { playlist: renamed } });
+    },
+
+    remove: async (playlist: Playlist) => {
+      app.setState({ ask: null });
+      if (!(await edit('delete the playlist', (cfg) => deletePlaylist(cfg, playlist), `Deleted ${playlist.title}`))) return;
+      if (player.getState().origin?.ratingKey === playlist.ratingKey) player.setState({ origin: null });
+      const { trail, ahead, route, nav } = app.getState();
+
+      if (playlistOf(route)?.ratingKey === playlist.ratingKey) {
+        nav('playlists');
+
+        return;
+      }
+
+      const other = (snap: Snap) => !('playlist' in snap.route && snap.route.playlist.ratingKey === playlist.ratingKey);
+
+      app.setState({ trail: trail.filter(other), ahead: ahead.filter(other) });
+    },
   };
 }
