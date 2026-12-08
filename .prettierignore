@@ -1,0 +1,11 @@
+dist
+coverage
+node_modules
+src-tauri
+docs
+flatpak
+package-lock.json
+*.md
+.github
+*.yml
+*.css

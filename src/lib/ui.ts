@@ -1,5 +1,7 @@
 import { tick } from 'svelte';
 
+export type MenuItem = { label: string; run: () => void; danger?: boolean };
+
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export const refocus = (id: string) =>

@@ -1,0 +1,38 @@
+import { vi } from 'vitest';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null), convertFileSrc: (p: string, s: string) => `${s}://${p}` }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+Object.assign(globalThis, { ResizeObserver: Observer, IntersectionObserver: Observer });
+Object.defineProperty(window, 'matchMedia', { value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) });
+Element.prototype.scrollTo = function () {};
+Element.prototype.scrollIntoView = function () {};
+document.elementFromPoint = () => null;
+HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+  this.open = false;
+};
+
+Element.prototype.animate = function () {
+  const a = {
+    onfinish: null as null | (() => void),
+    oncancel: null,
+    cancel() {},
+    finish() {},
+    pause() {},
+    play() {},
+    currentTime: 0,
+    playState: 'finished',
+    finished: Promise.resolve(),
+  };
+  setTimeout(() => a.onfinish?.());
+  return a as unknown as Animation;
+};
+Element.prototype.getAnimations = () => [];
