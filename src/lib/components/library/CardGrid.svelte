@@ -21,7 +21,7 @@
   });
   const ask = (x: T, key: string, px: number, py: number) => ((menuFor = key), onmenu?.(x, px, py));
 
-  const px = devicePixelRatio > 1.5 ? 640 : 328;
+  const px = devicePixelRatio > 1.5 ? 480 : 328;
   const cards = $derived(
     items.map((x) => {
       const c = card(x);

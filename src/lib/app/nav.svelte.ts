@@ -48,7 +48,7 @@ export class Nav {
   nowOpen = $state(false);
   queueOpen = $state(false);
   pl = $derived('playlist' in this.route ? this.route.playlist : null);
-  cache = new Map<string, Loaded>();
+  cache = new Map<string, { x: Loaded; at: number }>();
   held: number | null = null;
   mainEl!: HTMLElement;
   headingEl!: HTMLHeadingElement;
@@ -58,7 +58,7 @@ export class Nav {
     this.cfg = cfg;
   }
 
-  #remember = (r: Route, x: Loaded) => 'view' in r && this.cache.set(routeKey(r), x);
+  #remember = (r: Route, x: Loaded) => 'view' in r && this.cache.set(routeKey(r), { x, at: performance.now() });
   focusTop = () => (this.page === 'library' && 'search' in this.route ? document.getElementById('search-field') : this.headingEl)?.focus();
 
   open = async (r: Route) => {
@@ -67,7 +67,7 @@ export class Nav {
     this.gridQuery = '';
     this.route = r;
     this.heading = titleOf(r);
-    this.result = ('view' in r ? this.cache.get(routeKey(r)) : null) ?? null;
+    this.result = ('view' in r ? this.cache.get(routeKey(r))?.x : null) ?? null;
     this.error = null;
     this.mainEl.scrollTop = 0;
     const l = loaderOf(r);
@@ -77,6 +77,7 @@ export class Nav {
       ++this.#seq;
       await tick();
       if (this.#onLibrary()) this.focusTop();
+      if ('view' in r && (r.view === 'artists' || r.view === 'albums') && performance.now() - (this.cache.get(routeKey(r))?.at ?? -Infinity) < 60_000) return;
       return this.refresh();
     }
     this.loading = Boolean(this.cfg) && Boolean(l);

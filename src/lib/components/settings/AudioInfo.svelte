@@ -32,7 +32,7 @@
     <dt>Lento output</dt>
     <dd>{info?.output ? `${khz(info.output.rate)} · ${info.output.channels} ch · 32-bit float · ${info.output.host} · ${info.output.device}` : 'Closed'}</dd>
     <dt>Hardware</dt>
-    {#each info?.hardware ?? [] as h (h.name)}
+    {#each info?.hardware ?? [] as h, i (i)}
       <dd>
         {h.name}: {khz(h.rate)} · {h.format} · {h.channels} ch{player.status.rate
           ? h.rate === player.status.rate

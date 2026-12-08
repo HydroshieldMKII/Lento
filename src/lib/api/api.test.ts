@@ -12,6 +12,7 @@ import {
   forgetServer,
   loadHistory,
   musicSections,
+  perSection,
   mapHistory,
   minutes,
   playOrder,
@@ -178,6 +179,21 @@ describe('musicSections', () => {
     forgetServer();
     await addToPlaylist(cfg, p, [t('9')]);
     expect(inv.mock.calls.filter(([, a]) => (a as { url: string }).url === 'http://s1/')).toHaveLength(2);
+  });
+  it('refetches the section list after a section request fails', async () => {
+    const inv = vi.mocked(invoke);
+    forgetServer();
+    inv.mockReset();
+    const urls = () => inv.mock.calls.map(([, a]) => (a as { url: string }).url);
+    inv.mockImplementation(async (_c, a) => {
+      const u = (a as { url: string }).url;
+      if (u.endsWith('/library/sections')) return { MediaContainer: { Directory: [{ type: 'artist', key: urls().length > 2 ? 'B' : 'A' }] } };
+      if (u.includes('/sections/A/')) throw new Error('404');
+      return { MediaContainer: { Metadata: [{ ratingKey: 'x' }] } };
+    });
+    await expect(perSection(cfg, (k) => `/library/sections/${k}/all`)).rejects.toThrow('404');
+    expect(await perSection(cfg, (k) => `/library/sections/${k}/all`)).toHaveLength(1);
+    expect(urls().some((u) => u.includes('/sections/B/'))).toBe(true);
   });
   it('asks once, retries after a failure, and resets for another server', async () => {
     const inv = vi.mocked(invoke);

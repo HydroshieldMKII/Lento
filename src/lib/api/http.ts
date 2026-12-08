@@ -35,7 +35,12 @@ export const musicSections = perServer((cfg) =>
 );
 
 export const perSection = async <T>(cfg: Cfg, path: (key: string) => string) =>
-  (await Promise.all((await musicSections(cfg)).map((s) => api<T>(cfg, path(q(s.key)))))).flatMap(items);
+  (
+    await Promise.all((await musicSections(cfg)).map((s) => api<T>(cfg, path(q(s.key))))).catch((e: unknown) => {
+      musicSections.forget();
+      throw e;
+    })
+  ).flatMap(items);
 
 export const machineId = perServer((cfg) =>
   api(cfg, '/').then((r) => r?.MediaContainer?.machineIdentifier ?? Promise.reject(new Error('the server did not say who it is'))),

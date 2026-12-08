@@ -3,7 +3,7 @@
   import { coverSrc, type Cfg } from '../../api';
   import { reduced } from '../../ui';
 
-  let { path, px, id, fade = 0 }: { path?: string; px: 104 | 328 | 640; id?: string; fade?: number } = $props();
+  let { path, px, id, fade = 0 }: { path?: string; px: 104 | 328 | 480 | 640; id?: string; fade?: number } = $props();
   const cfg = getContext<() => Cfg | null>('served');
   const src = $derived.by(() => {
     const c = cfg();

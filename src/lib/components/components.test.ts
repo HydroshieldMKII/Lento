@@ -5,6 +5,7 @@ import { serve, state, track } from '../../test/plex';
 import { player } from '../player/player.svelte';
 import Menu from './layout/Menu.svelte';
 import Sidebar from './layout/Sidebar.svelte';
+import CardGrid from './library/CardGrid.svelte';
 import TrackList from './library/TrackList.svelte';
 import Lyrics from './player/Lyrics.svelte';
 import AudioInfo from './settings/AudioInfo.svelte';
@@ -142,5 +143,31 @@ describe('AudioInfo', () => {
     vi.mocked(invoke).mockResolvedValue({ output: null, hardware: [], rate_matching: [] });
     await waitFor(() => expect(screen.getByText('No running device reported')).toBeTruthy(), { timeout: 2000 });
     expect(screen.getByText('Not set')).toBeTruthy();
+  });
+
+  it('lists two running substreams of one device', async () => {
+    const sub = { name: 'USB · DAC', rate: 44100, format: 'S16_LE', channels: 2 };
+    vi.mocked(invoke).mockResolvedValue({ output: null, hardware: [sub, sub], rate_matching: [] });
+    render(AudioInfo);
+    await waitFor(() => expect(screen.getAllByText(/USB · DAC: 44.1 kHz/)).toHaveLength(2));
+  });
+});
+
+describe('CardGrid', () => {
+  it.each([
+    [1, 328],
+    [2, 480],
+  ])('requests covers sized for a pixel ratio of %i', async (ratio, width) => {
+    const before = window.devicePixelRatio;
+    Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true });
+    try {
+      const { container } = render(CardGrid<number>, {
+        props: { items: [1], card: () => ({ key: 'a', title: 'A', sub: '', thumb: '/a/1' }), noun: 'albums', onopen() {}, onplay() {} },
+        context: new Map([...context, ['served', () => ({ url: 'http://plex', token: 't' })]]),
+      });
+      await waitFor(() => expect(decodeURIComponent(container.querySelector('img')?.src ?? '')).toContain(`width=${width}&`));
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { value: before, configurable: true });
+    }
   });
 });
