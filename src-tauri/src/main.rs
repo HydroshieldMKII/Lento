@@ -54,12 +54,6 @@ fn audio_info(p: State<'_, Player>) -> player::AudioInfo {
 }
 
 fn main() {
-    #[cfg(target_os = "linux")]
-    if ["/proc/driver/nvidia", "/sys/module/nvidia"].iter().any(|p| std::path::Path::new(p).exists())
-        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
-    {
-        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") }
-    }
     player::follow_file_rate();
     build(tauri::Builder::default(), Player::new())
         .setup(|app| {

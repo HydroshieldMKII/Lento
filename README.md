@@ -23,6 +23,12 @@ never a transcode, and opens the audio device at the file's own sample rate.
 flatpak install --user lento.flatpak
 ```
 
+If the window stays blank, usually with an old NVIDIA driver, turn off GPU rendering:
+
+```sh
+flatpak override --user --env=WEBKIT_DISABLE_DMABUF_RENDERER=1 io.github.hydroshieldmkii.Lento
+```
+
 **macOS**: needs Rust, Node and the Xcode command line tools.
 
 ```sh
