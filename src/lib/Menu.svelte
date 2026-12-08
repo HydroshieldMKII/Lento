@@ -12,7 +12,15 @@
     el.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
     el.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
     el.querySelector('button')?.focus();
-    const away = (e: PointerEvent) => !el.contains(e.target as Node) && onclose();
+    const away = (e: PointerEvent) => {
+      if (el.contains(e.target as Node)) return;
+      if ((e.target as Element).closest?.('[aria-expanded="true"]')) {
+        const ac = new AbortController();
+        addEventListener('click', (c) => c.stopPropagation(), { capture: true, signal: ac.signal });
+        addEventListener('pointerup', () => setTimeout(() => ac.abort()), { capture: true, once: true });
+      }
+      onclose();
+    };
     addEventListener('pointerdown', away, true);
     return () => {
       removeEventListener('pointerdown', away, true);

@@ -123,6 +123,7 @@
     const r = mainEl.getBoundingClientRect();
     for (let y = r.top + 56; y < r.top + 400; y += 24) {
       const li = document.elementFromPoint(r.left + 40, y)?.closest('#content li');
+      if (li?.hasAttribute('aria-posinset')) return Number(li.getAttribute('aria-posinset')) - 1;
       if (li) return [...document.querySelectorAll('#content li')].indexOf(li);
     }
     return 0;
@@ -156,7 +157,9 @@
     heading = s.title;
     result = s.result;
     await tick();
-    const li = s.anchor > 0 && document.querySelectorAll<HTMLElement>('#content li')[s.anchor];
+    const ol = s.anchor > 0 && !document.querySelector('#content .grid') && document.querySelector<HTMLElement>('#content ol.tracks');
+    if (ol) mainEl.scrollTop += ol.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + s.anchor * 52 - 88;
+    const li = !ol && s.anchor > 0 && document.querySelectorAll<HTMLElement>('#content li')[s.anchor];
     if (li) {
       const chunk = li.closest<HTMLElement>('.grid ul');
       if (chunk) chunk.style.contentVisibility = 'visible';
@@ -245,6 +248,7 @@
   let ask = $state<Ask | null>(null);
 
   function trackMenu(t: Track, x: number, y: number, list: Playlist | null = null, pos: number | null = null) {
+    plMore = false;
     const inList = list && !list.smart && t.playlistItemID != null ? list : null;
     menu = { x, y, items: [
       { label: 'Play next', run: () => enqueue([t], true) },
@@ -259,7 +263,9 @@
 
   const showing = (r: Route) => page === 'library' && !nowOpen && routeKey(r) === routeKey(route);
 
+  let plMore = $state(false);
   function playlistMenu(p: Playlist, x: number, y: number) {
+    plMore = false;
     menu = { x, y, items: [
       { label: 'Play', run: () => playRoute({ playlist: p }) },
       { label: 'Rename…', run: () => (ask = { kind: 'rename', p }) },
@@ -348,7 +354,10 @@
   let keyFocus = false;
   const onfocusin = () => ((keyFocus = tabbed), (tabbed = false));
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Tab') tabbed = true;
+    if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      tabbed = true;
+      document.body.classList.add('keys');
+    }
     if ((e.target as Element).closest?.('dialog, .menu')) return;
     const tag = (e.target as HTMLElement).tagName;
     const typing = tag === 'TEXTAREA' || (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range');
@@ -459,6 +468,7 @@
 <svelte:window
   {onkeydown}
   {onfocusin}
+  onpointerdown={() => document.body.classList.remove('keys')}
   onmouseup={(e) => {
     if ((e.button !== 3 && e.button !== 4) || menu || ask || page !== 'library' || !(e.button === 3 ? trail : ahead).length) return;
     e.preventDefault();
@@ -511,9 +521,10 @@
           {/if}
           {#if pl}
             {@const p = pl}
-            <button class="icon-btn" id="pl-more" aria-label="Playlist options" title="Playlist options" aria-haspopup="menu" onclick={(e) => {
+            <button class="icon-btn" id="pl-more" aria-label="Playlist options" title="Playlist options" aria-haspopup="menu" aria-expanded={plMore && !!menu} onclick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               playlistMenu(p, r.left, r.bottom + 4);
+              plMore = true;
             }}>
               <Icon name="more" />
             </button>

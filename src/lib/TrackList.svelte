@@ -40,7 +40,33 @@
 
   const at = $derived(currentIndex != null && tracks[currentIndex]?.ratingKey === currentKey ? currentIndex : currentKey == null ? -1 : tracks.findIndex((t) => t.ratingKey === currentKey));
 
+  const H = 52, STEP = 16;
   let list: HTMLOListElement;
+  let from = $state(0);
+  let to = $state(STEP * 4);
+  const rows = $derived(tracks.slice(from, to));
+
+  function scrollerOf(el: HTMLElement) {
+    for (let e: HTMLElement | null = el; e; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+    return document.documentElement;
+  }
+  $effect(() => {
+    const n = tracks.length;
+    const box = scrollerOf(list);
+    const measure = () => {
+      const top = list.getBoundingClientRect().top - box.getBoundingClientRect().top - (box === list ? list.scrollTop : 0);
+      const a = Math.floor(-top / H / STEP) * STEP - STEP;
+      const b = Math.ceil((box.clientHeight - top) / H / STEP) * STEP + STEP;
+      from = Math.min(n, Math.max(0, a));
+      to = Math.min(n, Math.max(from + STEP, b));
+    };
+    measure();
+    box.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => (box.removeEventListener('scroll', measure), ro.disconnect());
+  });
+
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let first = true;
   $effect(() => {
@@ -48,12 +74,7 @@
     void currentKey;
     const behavior = first || reduced ? 'instant' : 'smooth';
     first = false;
-    tick().then(() => {
-      const row = list?.querySelector('[aria-current="true"]');
-      if (!row) return;
-      const el = (row.previousElementSibling ?? row) as HTMLElement;
-      list.scrollTo({ top: el.offsetTop - (el.offsetParent === list ? 0 : list.offsetTop), behavior });
-    });
+    tick().then(() => at >= 0 && list?.scrollTo({ top: Math.max(0, at - 1) * H, behavior }));
   });
 </script>
 
@@ -76,9 +97,10 @@
   </div>
 {/if}
 
-<ol class="tracks" bind:this={list}>
-  {#each tracks as t, i (i)}
-    <li aria-current={String(i === at) as 'true' | 'false'} class:played={follow && currentIndex != null && i < currentIndex} class:menu-open={menuFor === i && menuOpen()}>
+<ol class="tracks" bind:this={list} style:--above="{from * H}px" style:--below="{(tracks.length - to) * H}px">
+  {#each rows as t, j (from + j)}
+    {@const i = from + j}
+    <li aria-setsize={tracks.length} aria-posinset={i + 1} aria-current={String(i === at) as 'true' | 'false'} class:played={follow && currentIndex != null && i < currentIndex} class:menu-open={menuFor === i && menuOpen()}>
       <button class="row" onclick={(e) => press(e, t, i)} oncontextmenu={(e) => menuAt(e, i)}>
         <span class="lead">
           <span class="num">{i + 1}</span>
@@ -95,7 +117,7 @@
         <span class="dur">{time((t.duration ?? 0) / 1000)}</span>
       </button>
       {#if onmenu}
-        <button class="more icon-btn" tabindex="-1" aria-label="More options for {t.title ?? 'this track'}" onclick={(e) => menuAt(e, i)}>
+        <button class="more icon-btn" tabindex="-1" aria-label="More options for {t.title ?? 'this track'}" aria-haspopup="menu" aria-expanded={menuFor === i && menuOpen()} onclick={(e) => menuAt(e, i)}>
           <Icon name="more" />
         </button>
       {/if}

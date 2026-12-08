@@ -59,7 +59,7 @@
       ring = false;
       return;
     }
-    const id = setTimeout(() => (ring = true), 300);
+    const id = setTimeout(() => (ring = true), 2000);
     return () => clearTimeout(id);
   });
 

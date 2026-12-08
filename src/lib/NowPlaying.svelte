@@ -39,11 +39,8 @@
   <div class="np-now">
     <Art path={art} px={640} fade={300} />
     <h2>{track.title ?? ''}</h2>
-    <p>
-      {#if onartist && track.grandparentRatingKey}<button class="link" onclick={() => onartist(track)}>{track.grandparentTitle ?? ''}</button>{:else}{track.grandparentTitle ?? ''}{/if}
-    </p>
-    <p class="a">
-      {#if onalbum && track.parentRatingKey}<button class="link" onclick={() => onalbum(track)}>{track.parentTitle ?? ''}</button>{:else}{track.parentTitle ?? ''}{/if}
+    <p class="by">
+      {#if onartist && track.grandparentRatingKey}<button class="link" onclick={() => onartist(track)}>{track.grandparentTitle ?? ''}</button>{:else}{track.grandparentTitle ?? ''}{/if}{#if track.grandparentTitle && track.parentTitle}<span class="quiet" aria-hidden="true">&nbsp;·&nbsp;</span>{/if}<span class="quiet">{#if onalbum && track.parentRatingKey}<button class="link" onclick={() => onalbum(track)}>{track.parentTitle ?? ''}</button>{:else}{track.parentTitle ?? ''}{/if}</span>
     </p>
     {#if format}<p class="fmt">{format}</p>{/if}
   </div>

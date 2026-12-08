@@ -2,10 +2,6 @@ name: Flatpak release
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Tag of the draft release, for example v0.1.0
-        required: true
 
 permissions:
   contents: read
@@ -34,8 +30,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: lento-flatpak
-      - run: gh release create "$TAG" lento.flatpak --draft --generate-notes --target "$GITHUB_SHA"
+      - run: |
+          last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // "v0.0.0"')
+          IFS=. read -r major minor patch <<< "${last#v}"
+          gh release create "v$major.$minor.$((patch + 1))" lento.flatpak --draft --generate-notes --target "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag }}

@@ -7,18 +7,30 @@ never a transcode, and opens the audio device at the file's own sample rate.
 ![A playlist](docs/screenshots/playlist.png)
 ![Now playing, with lyrics](docs/screenshots/now-playing.png)
 
+## Platforms
+
+| Platform | Status |
+|---|---|
+| Linux | Supported, Flatpak |
+| macOS | Supported, build from source |
+| Windows | Not supported |
+
 ## Install
 
-Flatpak (Linux):
+**Linux**: download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/lento/releases), then:
 
 ```sh
-flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml
+flatpak install --user lento.flatpak
 ```
 
-macOS: `npm run tauri build` produces the `.app` and `.dmg`.
+**macOS**: needs Rust, Node and the Xcode command line tools.
 
-On first launch, enter your server address (`http://<server-ip>:32400`) and your Plex token
-([how to find it](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)).
+```sh
+npm ci && npm run tauri build && open src-tauri/target/release/bundle/dmg
+```
+
+On first launch, enter your server address (`http://<server-ip>:32400`) and your
+[Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
 
 ## Keyboard
 
@@ -53,4 +65,5 @@ npm ci
 npm run tauri dev
 npm test && npm run check
 cargo test --manifest-path src-tauri/Cargo.toml
+flatpak-builder --user --install --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml
 ```
