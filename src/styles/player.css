@@ -40,7 +40,8 @@ input[type="range"]:hover::-webkit-slider-thumb, .keys input[type="range"]:focus
 .settings h2 { margin: 0 0 16px; font-size: 17px; font-weight: 650; }
 .settings label { display: block; margin-bottom: 12px; font-size: 13px; font-weight: 550; }
 .filter { width: min(100%, 280px); height: 34px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--text) 50%, transparent); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
-.title-row .sort-by { width: auto; margin-left: auto; padding-right: 6px; }
+.title-row .sort-by { width: auto; margin-left: auto; padding-right: 30px; appearance: none; cursor: pointer; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 15px center / 5px 5px no-repeat, linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 10px center / 5px 5px no-repeat, var(--bg); }
+.sort-by option { background: var(--bg); color: var(--text); }
 .title-row .sort-by + .filter { margin-left: 0; }
 .grid-empty { margin: 0; padding: 24px 16px; color: var(--muted); }
 .grid-empty:empty { display: none; }
