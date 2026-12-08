@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { coverSrc } from '../../api';
 import { useShared } from '../../app/context';
 import { reduced } from '../../ui';
@@ -13,18 +13,19 @@ function Art({ path, px, id, fade = 0 }: Props) {
   const src = path && served ? coverSrc(served, path, px) : null;
   const [leaving, setLeaving] = useState<string | null>(null);
   const [broken, setBroken] = useState<string[]>([]);
-  const last = useRef(src);
+  const [current, setCurrent] = useState(src);
 
-  useLayoutEffect(() => {
-    const prev = last.current;
+  if (current !== src) {
+    setCurrent(src);
+    setLeaving(fade && !still ? current : null);
+  }
 
-    last.current = src;
-    if (prev === src || !prev || !fade || still) return;
-    setLeaving(prev);
+  useEffect(() => {
+    if (!leaving) return;
     const id = setTimeout(() => setLeaving(null), src ? fade * 2 : fade);
 
     return () => clearTimeout(id);
-  }, [src, fade]);
+  }, [leaving, src, fade]);
 
   const missing = !src || broken.includes(src);
   const style = fade ? ({ '--fade': `${fade}ms` } as CSSProperties) : undefined;
@@ -42,7 +43,7 @@ function Art({ path, px, id, fade = 0 }: Props) {
           decoding="async"
           src={s}
           ref={(el) => {
-            if (fade && el?.complete && last.current === s) el.classList.add('shown');
+            if (fade && el?.complete && src === s) el.classList.add('shown');
           }}
           className={fade > 0 ? (s === leaving && missing ? 'fading out' : 'fading') : undefined}
           style={style}

@@ -24,11 +24,15 @@ describe('Art cross-fade', () => {
 
   it('fades the old layer out and removes it after fade ms when there is no cover', () => {
     const { container, rerender } = render(shown('/a'));
+    const before = container.querySelector('img')!;
 
+    fireEvent.load(before);
     rerender(shown(undefined));
     const img = container.querySelector('img');
 
+    expect(img).toBe(before);
     expect(img?.className).toContain('out');
+    expect(img?.classList.contains('shown')).toBe(false);
     act(() => void vi.advanceTimersByTime(299));
     expect(container.querySelectorAll('img')).toHaveLength(1);
     act(() => void vi.advanceTimersByTime(1));
