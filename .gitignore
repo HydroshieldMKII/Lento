@@ -5,3 +5,5 @@ build-dir/
 *.flatpak
 node_modules/
 dist/
+docs/*
+!docs/screenshots/
