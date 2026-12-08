@@ -5,3 +5,4 @@ Comment=Plays your Plex music
 Exec=lento
 Icon=io.github.hydroshieldmkii.Lento
 Categories=AudioVideo;Audio;Player;
+StartupWMClass=lento
