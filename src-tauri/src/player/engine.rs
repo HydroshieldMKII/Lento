@@ -1,0 +1,268 @@
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
+use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::thread;
+use std::time::Duration;
+
+use super::decode::{Dec, next_samples, open_decoder};
+use super::download::{Cache, Reader};
+use super::output::{Open, Out};
+use super::{Cmd, Mark, Shared};
+
+pub(super) struct Engine {
+    rx: Receiver<Cmd>,
+    pub(super) sh: Arc<Shared>,
+    open_output: Open,
+    pub(super) queue: Vec<String>,
+    pub(super) index: usize,
+    pub(super) cache: Cache,
+    pub(super) dec: Option<Dec>,
+    pub(super) out: Option<Out>,
+    pub(super) pending: Vec<f32>,
+    pub(super) written: u64,
+    next_cmd: Option<Cmd>,
+    silent_run: usize,
+    handling: bool,
+}
+
+impl Engine {
+    pub(super) fn new(rx: Receiver<Cmd>, sh: Arc<Shared>, open_output: Open) -> Self {
+        Self {
+            rx,
+            sh,
+            open_output,
+            queue: vec![],
+            index: 0,
+            cache: Cache::default(),
+            dec: None,
+            out: None,
+            pending: vec![],
+            written: 0,
+            next_cmd: None,
+            silent_run: 0,
+            handling: false,
+        }
+    }
+
+    pub(super) fn run(mut self) {
+        loop {
+            match panic::catch_unwind(AssertUnwindSafe(|| self.step())) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(_) => self.crashed(),
+            }
+        }
+    }
+
+    fn step(&mut self) -> bool {
+        self.drop_lost_output();
+        let busy = self.dec.is_some() || !self.pending.is_empty();
+        let cmd = match self.next_cmd.take() {
+            Some(c) => Some(c),
+            None if busy => match self.rx.try_recv() {
+                Ok(c) => Some(self.take(c)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => return false,
+            },
+            None => match self.rx.recv() {
+                Ok(c) => Some(self.take(c)),
+                Err(_) => return false,
+            },
+        };
+        self.handling = cmd.is_some();
+        match cmd {
+            Some(Cmd::Queue { urls, index, at }) => {
+                if let Some((heard, next)) = self.can_swap(&urls, index) {
+                    self.swap(urls, index, heard, next);
+                } else {
+                    let at = self.heard_at(&urls, index).unwrap_or(at);
+                    self.restart(Some(urls), index, at);
+                }
+            }
+            Some(Cmd::Play { urls, index, at }) => self.restart(urls, index, at),
+            Some(Cmd::Stop) => {
+                self.reset();
+                *self.sh.error.lock().unwrap() = None;
+            }
+            None if !self.pending.is_empty() => {
+                if !self.push() {
+                    self.wait(Duration::from_millis(10));
+                }
+            }
+            None => self.decode(),
+        }
+        if std::mem::take(&mut self.handling) {
+            self.done_with_cmd();
+        }
+        true
+    }
+
+    fn done_with_cmd(&self) {
+        let _ = self.sh.busy.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
+    }
+
+    fn crashed(&mut self) {
+        for m in [&self.sh.error, &self.sh.lost] {
+            m.clear_poison();
+        }
+        self.sh.marks.clear_poison();
+        self.dec = None;
+        self.pending.clear();
+        self.next_cmd = None;
+        self.cache = Cache::default();
+        self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
+        *self.sh.error.lock().unwrap() = Some("could not play this file".into());
+        if std::mem::take(&mut self.handling) {
+            self.done_with_cmd();
+        }
+    }
+
+    pub(super) fn drop_lost_output(&mut self) -> bool {
+        let Some(e) = self.sh.lost.lock().unwrap().take() else { return false };
+        self.dec = None;
+        self.pending.clear();
+        self.out = None;
+        self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
+        *self.sh.error.lock().unwrap() = Some(format!("audio output: {e}"));
+        true
+    }
+
+    pub(super) fn load(&mut self, urls: Option<Vec<String>>) {
+        if let Some(u) = urls {
+            self.queue = u;
+        }
+    }
+
+    fn restart(&mut self, urls: Option<Vec<String>>, index: usize, at: f64) {
+        self.load(urls);
+        self.reset();
+        let r = self.open(index, at);
+        self.report(r);
+    }
+
+    fn take(&self, c: Cmd) -> Cmd {
+        if !matches!(c, Cmd::Queue { .. }) {
+            self.sh.cmds.fetch_sub(1, SeqCst);
+        }
+        c
+    }
+
+    fn wait(&mut self, d: Duration) {
+        match self.rx.recv_timeout(d) {
+            Ok(c) => self.next_cmd = Some(self.take(c)),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => self.next_cmd = Some(Cmd::Stop),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.dec = None;
+        self.pending.clear();
+        if self.out.is_some() {
+            self.sh.flush.store(true, Release);
+            for _ in 0..100 {
+                if !self.sh.flush.load(Acquire) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            if self.sh.flush.swap(false, AcqRel) {
+                self.out = None;
+            }
+        }
+        self.written = 0;
+        self.silent_run = 0;
+        self.sh.played.store(0, Relaxed);
+        self.sh.end.store(u64::MAX, Relaxed);
+        self.sh.marks.lock().unwrap().clear();
+    }
+
+    fn report(&self, r: Result<(), String>) {
+        if let Err(e) = r {
+            if self.next_cmd.is_none() && self.sh.cmds.load(SeqCst) == 0 {
+                *self.sh.error.lock().unwrap() = Some(e);
+            }
+            self.sh.end.store(self.written, Relaxed);
+        }
+    }
+
+    pub(super) fn open(&mut self, index: usize, at: f64) -> Result<(), String> {
+        let url = self.queue.get(index).ok_or("track not in queue")?.clone();
+        let dl = self.cache.fetch(&url);
+        let mut dec = match open_decoder(Box::new(Reader::new(&dl, &self.sh)), at) {
+            Err(_) if !dl.buf.lock().unwrap().done => {
+                drop(Reader::new(&dl, &self.sh).wait_for(|_| false).map_err(|e| e.to_string())?);
+                open_decoder(Box::new(Reader::new(&dl, &self.sh)), at)
+            }
+            r => r,
+        }
+        .map_err(|e| dl.buf.lock().unwrap().error.clone().map_or(e, |d| format!("download failed: {d}")))?;
+        dec.dl = Some(dl);
+        self.output(dec.rate, dec.channels.max(2))?;
+        self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate: dec.rate });
+        *self.sh.error.lock().unwrap() = None;
+        self.index = index;
+        self.dec = Some(dec);
+        Ok(())
+    }
+
+    pub(super) fn decode(&mut self) {
+        let Some(d) = self.dec.as_ref() else { return };
+        if d.dl.as_ref().is_none_or(|dl| dl.buf.lock().unwrap().done) {
+            let next = self.following().and_then(|i| self.queue.get(i)).cloned();
+            if let Some(url) = next.as_deref().filter(|_| next != d.prefetched) {
+                self.cache.fetch(url);
+                self.dec.as_mut().unwrap().prefetched = next;
+            }
+        }
+        let Some(d) = self.dec.as_mut() else { return };
+        if next_samples(d, &mut self.pending) {
+            return;
+        }
+        let failed = d.dl.as_ref().and_then(|dl| dl.buf.lock().unwrap().error.clone());
+        self.dec = None;
+        let silent = self.sh.marks.lock().unwrap().last().is_some_and(|m| m.frame == self.written);
+        self.silent_run = if silent { self.silent_run + 1 } else { 0 };
+        let looping = self.silent_run >= self.queue.len();
+        if self.sh.cmds.load(SeqCst) > 0 {
+        } else if let Some(e) = failed {
+            self.report(Err(format!("download failed: {e}")));
+        } else if let (false, Some(i)) = (looping, self.following()) {
+            let r = self.open(i, 0.0);
+            self.report(r);
+        } else {
+            self.sh.end.store(self.written, Relaxed);
+        }
+    }
+
+    fn push(&mut self) -> bool {
+        let Some(o) = self.out.as_mut() else {
+            self.pending.clear();
+            return true;
+        };
+        self.written += o.push(&mut self.pending);
+        self.pending.is_empty()
+    }
+
+    fn output(&mut self, rate: u32, channels: usize) -> Result<(), String> {
+        if self.out.as_ref().is_some_and(|o| o.rate == rate && o.channels == channels) {
+            return Ok(());
+        }
+        while self.out.is_some() && self.sh.played.load(Relaxed) < self.written {
+            if self.drop_lost_output() {
+                break;
+            }
+            if self.next_cmd.is_some() {
+                return Err("interrupted".into());
+            }
+            self.wait(Duration::from_millis(10));
+        }
+        self.out = None;
+        self.written = 0;
+        self.sh.played.store(0, Relaxed);
+        self.sh.marks.lock().unwrap().clear();
+        self.out = Some((self.open_output)(&self.sh, rate, channels)?);
+        Ok(())
+    }
+}
