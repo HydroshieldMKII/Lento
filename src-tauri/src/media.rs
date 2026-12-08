@@ -84,7 +84,7 @@ pub async fn media_track<R: Runtime>(
 }
 
 fn length(secs: Option<f64>) -> Option<Duration> {
-    secs.filter(|d| d.is_finite() && *d > 0.0).map(Duration::from_secs_f64)
+    secs.filter(|d| *d > 0.0).and_then(|d| Duration::try_from_secs_f64(d).ok())
 }
 
 fn place_cover(dir: Option<&Path>, art: Option<(String, Vec<u8>)>) -> (Option<String>, Option<String>) {
@@ -108,7 +108,7 @@ fn drop_old_covers(dir: Option<&Path>, keep: Option<&str>) {
 }
 
 fn playback(state: &str, position: f64) -> MediaPlayback {
-    let progress = Some(MediaPosition(Duration::from_secs_f64(position.max(0.0))));
+    let progress = Duration::try_from_secs_f64(position.max(0.0)).ok().map(MediaPosition);
     match state {
         "playing" => MediaPlayback::Playing { progress },
         "paused" => MediaPlayback::Paused { progress },
@@ -150,7 +150,10 @@ mod tests {
         assert!(matches!(playback("paused", -1.0), MediaPlayback::Paused { progress } if progress == at(0.0)));
         assert!(matches!(playback("stopped", 1.0), MediaPlayback::Stopped));
         assert_eq!(length(Some(2.5)), Some(Duration::from_millis(2500)));
+        assert!(matches!(playback("playing", 1e300), MediaPlayback::Playing { progress: None }));
+        assert!(matches!(playback("paused", f64::NAN), MediaPlayback::Paused { progress } if progress == at(0.0)));
         assert_eq!(length(Some(f64::NAN)), None);
+        assert_eq!(length(Some(1e300)), None);
         assert_eq!(length(Some(0.0)), None);
         assert_eq!(length(None), None);
     }

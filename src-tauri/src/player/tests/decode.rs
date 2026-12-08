@@ -42,4 +42,5 @@ fn bad_input_is_an_error_not_a_crash() {
     let err = |bytes: Vec<u8>, at: f64| open_decoder(Box::new(Cursor::new(bytes)), at).err().unwrap();
     assert!(err(b"not audio at all".to_vec(), 0.0).contains("no suitable format reader"));
     assert_eq!(err(wav(44_100, 16, 2, &[0; 400]), f64::INFINITY), "bad seek position");
+    assert_eq!(err(wav(4_000_000_000, 8, 1, &[0; 400]), 0.0), "unsupported sample rate");
 }

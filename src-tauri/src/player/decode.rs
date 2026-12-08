@@ -30,7 +30,7 @@ pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, St
     let time_base = track.time_base;
     let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no audio track")?.clone();
     let track = track.id;
-    let rate = params.sample_rate.ok_or("unknown sample rate")?;
+    let rate = params.sample_rate.filter(|r| (1..=768_000).contains(r)).ok_or("unsupported sample rate")?;
     let channels = params.channels.as_ref().map_or(2, symphonia::core::audio::Channels::count);
     let decoder =
         symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| e.to_string())?;
