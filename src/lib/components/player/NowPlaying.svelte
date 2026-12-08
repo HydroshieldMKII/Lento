@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { getContext, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import Art from '../layout/Art.svelte';
   import Icon from '../layout/Icon.svelte';
   import Lyrics from './Lyrics.svelte';
   import TrackList from '../library/TrackList.svelte';
-  import { trackArt, type Track } from '../../api';
+  import { coverSrc, trackArt, type Cfg, type Track } from '../../api';
   import { reduced, refocus } from '../../ui';
 
   type Props = {
@@ -29,6 +29,40 @@
 
   const out = { duration: reduced() ? 0 : 200 };
 
+  const served = getContext<() => Cfg | null>('served');
+  let backdrop: HTMLCanvasElement;
+  let soft: HTMLCanvasElement | null = null;
+  const shrink = (src: CanvasImageSource, n: number) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    c.getContext('2d')?.drawImage(src, 0, 0, n, n);
+    return c;
+  };
+  const paint = () => {
+    const x = backdrop.getContext('2d');
+    if (!x) return;
+    backdrop.width = Math.round(innerWidth * devicePixelRatio);
+    backdrop.height = Math.round(innerHeight * devicePixelRatio);
+    if (!soft) return;
+    const side = Math.max(backdrop.width, backdrop.height) * 1.2;
+    x.drawImage(soft, (backdrop.width - side) / 2, (backdrop.height - side) / 2, side, side);
+  };
+  $effect(() => {
+    const c = served();
+    if (!c || !art) {
+      soft = null;
+      paint();
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      soft = shrink(shrink(shrink(img, 16), 48), 160);
+      paint();
+    };
+    img.src = coverSrc(c, art, 104);
+    return () => (img.onload = null);
+  });
+
   onMount(() => {
     closeBtn.focus();
     document.body.classList.add('now-playing');
@@ -39,7 +73,8 @@
   });
 </script>
 
-<div class="np-bg" aria-hidden="true" out:fade={out}><Art path={art} px={640} fade={500} /></div>
+<svelte:window onresize={paint} />
+<div class="np-bg" aria-hidden="true" out:fade={out}><canvas bind:this={backdrop}></canvas></div>
 <button type="button" class="icon-btn np-close" out:fade={out} aria-label="Close now playing" bind:this={closeBtn} onclick={onclose}>
   <Icon name="close" />
 </button>

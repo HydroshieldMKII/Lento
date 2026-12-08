@@ -59,11 +59,9 @@ input[type="range"]:hover::-webkit-slider-thumb, .keys input[type="range"]:focus
 body.now-playing { --muted: #4a4a52; --scrim: rgb(250 250 250 / .75); }
 @media (prefers-color-scheme: dark) { body.now-playing { --muted: #c4c4cc; --scrim: rgb(15 15 17 / .75); } }
 .np-bg { position: fixed; inset: 0; z-index: 9; overflow: hidden; background: var(--bg); animation: fade .3s ease; will-change: transform; }
-.np-bg .art img.fading { will-change: auto; }
 .np-queue .tracks, .lyrics { will-change: scroll-position; }
-.np-bg .art { position: absolute; top: 50%; left: 50%; width: 10vmax; border-radius: 0; background: none; transform: translate(-50%, -50%) scale(12); }
-.np-bg .art img, .hero-bg .art img { filter: blur(6px) saturate(1.4); }
-.np-bg .art > svg { display: none; }
+.np-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero-bg .art img { filter: blur(6px) saturate(1.4); }
 .np-bg::after { content: ""; position: absolute; inset: 0; background: var(--scrim); }
 .np { position: fixed; inset: 0 0 112px; z-index: 10; display: grid; --np-col: clamp(480px, 56vh, 760px); grid-template: minmax(0, 1fr) auto minmax(0, 1fr) / minmax(0, var(--np-col)) minmax(0, var(--np-col)); justify-content: center; gap: 0 clamp(32px, 4vw, 96px); align-items: center; padding: 48px; overflow-y: auto; animation: rise .28s cubic-bezier(.2, .8, .2, 1); }
 .np-close { position: fixed; top: 16px; right: 16px; z-index: 11; }
