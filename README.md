@@ -17,7 +17,7 @@ never a transcode, and opens the audio device at the file's own sample rate.
 
 ## Install
 
-**Linux**: download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/lento/releases), then:
+**Linux**: download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/Lento/releases), then:
 
 ```sh
 flatpak install --user lento.flatpak
