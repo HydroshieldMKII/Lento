@@ -8,4 +8,3 @@ package-lock.json
 *.md
 .github
 *.yml
-*.css
