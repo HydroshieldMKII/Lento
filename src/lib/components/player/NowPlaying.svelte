@@ -59,8 +59,12 @@
       soft = shrink(shrink(shrink(img, 16), 48), 160);
       paint();
     };
+    img.onerror = () => {
+      soft = null;
+      paint();
+    };
     img.src = coverSrc(c, art, 104);
-    return () => (img.onload = null);
+    return () => (img.onload = img.onerror = null);
   });
 
   onMount(() => {
