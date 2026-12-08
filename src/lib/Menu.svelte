@@ -31,7 +31,8 @@
   function onkeydown(e: KeyboardEvent) {
     const all = [...el.querySelectorAll('button')];
     const i = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') all[i < 0 ? (step > 0 ? 0 : all.length - 1) : (i + step + all.length) % all.length].focus();
     else if (e.key === 'Escape' || e.key === 'Tab') onclose();
     else return;
     e.preventDefault();

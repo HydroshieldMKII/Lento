@@ -30,9 +30,11 @@ pub fn start(app: &AppHandle) -> Media {
     let controls = MediaControls::new(PlatformConfig { display_name: "Lento", dbus_name: "lento", hwnd: None })
         .and_then(|mut c| {
             c.attach(move |e| {
-                if matches!(e, MediaControlEvent::Raise) {
+                if matches!(e, MediaControlEvent::Quit) {
+                    app.exit(0);
+                } else if matches!(e, MediaControlEvent::Raise) {
                     if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.show().and_then(|_| w.set_focus());
+                        let _ = w.show().and_then(|_| w.unminimize()).and_then(|_| w.set_focus());
                     }
                 } else if let Some(a) = action(&e) {
                     let _ = app.emit("media", a);
@@ -50,23 +52,27 @@ pub fn start(app: &AppHandle) -> Media {
 pub async fn media_track(
     app: AppHandle,
     media: State<'_, Media>,
+    server: State<'_, crate::plex::Server>,
     title: String,
     artist: String,
     album: String,
     duration: Option<f64>,
     art: Option<String>,
-    token: String,
 ) -> Result<(), String> {
     let seq = media.seq.fetch_add(1, SeqCst) + 1;
-    let bytes = match art {
-        Some(url) => crate::cached_art(&app, &url, &token).await.ok(),
-        None => None,
+    let from = server.0.lock().unwrap().clone();
+    let art = match (art, from) {
+        (Some(url), Some((base, token))) if crate::plex::is_cover_of(&base, &url) => {
+            crate::plex::cached_art(&app, &url, &token).await.ok().map(|b| (crate::plex::key(&url), b))
+        }
+        _ => None,
     };
     let mut controls = media.controls.lock().unwrap();
     let (Some(c), true) = (controls.as_mut(), media.seq.load(SeqCst) == seq) else { return Ok(()) };
     let dir = app.path().app_cache_dir().ok();
-    let cover = dir.as_ref().zip(bytes).and_then(|(dir, b)| {
-        let path = dir.join(format!("cover-{seq}.jpg"));
+    let keep = art.as_ref().map(|(k, b)| format!("cover-{k}.{}", crate::plex::image_type(b)));
+    let cover = dir.as_ref().zip(art).zip(keep.as_ref()).and_then(|((dir, (_, b)), name)| {
+        let path = dir.join(name);
         std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&path, b)).ok()?;
         tauri::Url::from_file_path(&path).ok().map(|u| u.to_string())
     });
@@ -77,10 +83,9 @@ pub async fn media_track(
         cover_url: cover.as_deref(),
         duration: duration.filter(|d| d.is_finite() && *d > 0.0).map(Duration::from_secs_f64),
     });
-    let keep = format!("cover-{seq}.jpg");
     for f in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().into_owned();
-        if name.starts_with("cover-") && name.ends_with(".jpg") && name != keep {
+        if name.starts_with("cover-") && Some(&name) != keep.as_ref() {
             let _ = std::fs::remove_file(f.path());
         }
     }

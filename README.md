@@ -43,18 +43,11 @@ On first launch, enter your server address (`http://<server-ip>:32400`) and your
 | Menu key or right click | Track and playlist options |
 | Esc | Close Now playing, the queue or a menu |
 
-## Bit-perfect on Linux
+## Bit-perfect playback
 
-PipeWire resamples everything to 48 kHz by default. To let it follow each track:
+Lento runs the output device at each file's own sample rate. On Linux it asks PipeWire to switch the device clock while it plays, so no `allowed-rates` setup is needed; on macOS it sets the DAC's rate itself. A rate the device cannot run is resampled to the nearest one it can.
 
-```sh
-mkdir -p ~/.config/pipewire/pipewire.conf.d
-printf 'context.properties = {\n  default.clock.allowed-rates = [ 44100 48000 88200 96000 176400 192000 ]\n}\n' \
-  > ~/.config/pipewire/pipewire.conf.d/10-rates.conf
-systemctl --user restart pipewire
-```
-
-Keep the system volume at 100%. On macOS, Lento sets the DAC's sample rate itself.
+Keep the system volume and Lento's volume at 100%.
 
 ## Development
 

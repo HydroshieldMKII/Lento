@@ -20,7 +20,7 @@ export type Track = {
   Media?: { audioCodec?: string; Part?: { key: string; Stream?: { streamType: number; key?: string; timed?: boolean | number | string; codec?: string; format?: string }[] }[] }[];
 };
 export type Playlist = { ratingKey: string; title: string; leafCount?: number; duration?: number; composite?: string; smart?: boolean; addedAt?: number; lastViewedAt?: number };
-export type Artist = { ratingKey: string; title: string; titleSort?: string; thumb?: string; addedAt?: number; lastViewedAt?: number };
+type Artist = { ratingKey: string; title: string; titleSort?: string; thumb?: string; addedAt?: number; lastViewedAt?: number };
 export type Album = { ratingKey: string; title: string; titleSort?: string; parentTitle?: string; parentRatingKey?: string; year?: number; thumb?: string; leafCount?: number; addedAt?: number; lastViewedAt?: number };
 export type Route =
   | { view: 'playlists' | 'recent' | 'history' | 'artists' | 'albums' }
@@ -29,7 +29,7 @@ export type Route =
   | { artist: string; title?: string }
   | { album: string; title?: string };
 export type Card = { key: string; title: string; sub: string; thumb?: string; round?: boolean };
-export type HistoryEntry = { ratingKey: string; type?: string; viewedAt?: number };
+type HistoryEntry = { ratingKey: string; type?: string; viewedAt?: number };
 export type Repeat = 'off' | 'all' | 'one';
 export type Loaded =
   | { title: string; summary: string; kind: 'grid'; items: Playlist[]; empty: keyof typeof COPY }
@@ -66,9 +66,9 @@ const items = <T>(r: Container<T>): T[] => r?.MediaContainer?.Metadata ?? [];
 const q = encodeURIComponent;
 const page = '&X-Plex-Container-Start=0&X-Plex-Container-Size=200';
 
-export const urlOf = (cfg: Cfg, t: Track) => `${base(cfg)}${t.Media![0].Part![0].key}?X-Plex-Token=${encodeURIComponent(cfg.token)}`;
+export const urlOf = (cfg: Cfg, t: Track) => `${base(cfg)}${t.Media![0].Part![0].key}?X-Plex-Token=${q(cfg.token)}`;
 export const artUrlFor = (cfg: Cfg, path: string, px: number) =>
-  `${base(cfg)}/photo/:/transcode?width=${px}&height=${px}&minSize=1&upscale=1&url=${encodeURIComponent(path)}`;
+  `${base(cfg)}/photo/:/transcode?width=${px}&height=${px}&minSize=1&upscale=1&url=${q(path)}`;
 
 export function playOrder(n: number, start: number, shuffle: boolean): number[] {
   const all = [...Array(n).keys()];
@@ -96,10 +96,11 @@ export function reorder(order: number[], current: number, listLen: number, on: b
   return { order: [...head, ...before, playing, ...after, ...list.filter((i) => i > anchor)], current: head.length + before.length };
 }
 
-export const coverSrc = (cfg: Cfg, path: string, px: number) => `${convertFileSrc('cover', 'art')}?u=${encodeURIComponent(artUrlFor(cfg, path, px))}`;
+export const coverSrc = (cfg: Cfg, path: string, px: number) => `${convertFileSrc('cover', 'art')}?u=${q(artUrlFor(cfg, path, px))}`;
 
 export const playable = (list: Track[]) => list.filter((t) => onServer(t.Media?.[0]?.Part?.[0]?.key));
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const counted = (n: number, word: string) => (n ? plural(n, word) : '');
 export const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const trackArt = (t: Track) => t.parentThumb ?? t.thumb ?? t.grandparentThumb;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -114,6 +115,7 @@ const sortValue: Record<SortKey, (t: Track) => string | number> = {
   duration: (t) => t.duration ?? 0,
 };
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const byTitle = (a: { title: string; titleSort?: string }, b: { title: string; titleSort?: string }) => collator.compare(a.titleSort ?? a.title, b.titleSort ?? b.title);
 export function sortTracks(list: Track[], sort: Sort): Track[] {
   if (!sort) return list;
   const v = sortValue[sort.key];
@@ -129,7 +131,7 @@ type Sortable = { ratingKey: string; title: string; titleSort?: string; addedAt?
 export function sortCards<T extends Sortable>(items: T[], order: CardSort, played: Record<string, number> = {}): T[] {
   const last = (x: T) => Math.max(played[x.ratingKey] ?? 0, (x.lastViewedAt ?? 0) * 1000);
   return [...items].sort(
-    order === 'title' ? (a, b) => collator.compare(a.titleSort ?? a.title, b.titleSort ?? b.title)
+    order === 'title' ? byTitle
     : order === 'added' ? (a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)
     : (a, b) => last(b) - last(a),
   );
@@ -155,39 +157,50 @@ function trackView(title: string, list: Track[], empty: keyof typeof COPY): Extr
   return { title, summary: items.length ? `${plural(items.length, 'track')} · ${total(items)}` : '', kind: 'tracks', items, empty };
 }
 
+type TracksOf = { playlist: Playlist } | { album: string } | { artist: string };
+const tracksPath = (r: TracksOf) =>
+  'playlist' in r ? `/playlists/${q(r.playlist.ratingKey)}/items` : 'album' in r ? `/library/metadata/${q(r.album)}/children` : `/library/metadata/${q(r.artist)}/allLeaves`;
+
 export async function loadPlaylists(cfg: Cfg): Promise<Loaded> {
   const lists = items(await api<Playlist>(cfg, '/playlists?playlistType=audio'));
-  return { title: LABELS.playlists, summary: lists.length ? plural(lists.length, 'playlist') : '', kind: 'grid', items: lists, empty: 'playlists' };
+  return { title: LABELS.playlists, summary: counted(lists.length, 'playlist'), kind: 'grid', items: lists, empty: 'playlists' };
 }
 
 export async function loadPlaylist(cfg: Cfg, p: Playlist): Promise<Loaded> {
-  return { ...trackView(p.title, items(await api<Track>(cfg, `/playlists/${q(p.ratingKey)}/items`)), p.smart ? 'smart' : 'playlist'), cover: p.composite };
+  return { ...trackView(p.title, items(await api<Track>(cfg, tracksPath({ playlist: p }))), p.smart ? 'smart' : 'playlist'), cover: p.composite };
 }
 
-let sections: Promise<{ key: string }[]> | null = null;
-let sectionsUrl = '';
-export const musicSections = (cfg: Cfg) => {
-  if (sectionsUrl !== cfg.url) (sections = null), (sectionsUrl = cfg.url);
-  const p = (sections ??= api<never>(cfg, '/library/sections').then((r) => (r?.MediaContainer?.Directory ?? []).filter((d: { type: string }) => d.type === 'artist') as { key: string }[]));
-  p.catch(() => sections === p && (sections = null));
-  return p;
+const perServer = <T>(load: (cfg: Cfg) => Promise<T>) => {
+  let memo: { url: string; p: Promise<T> } | null = null;
+  const get = (cfg: Cfg) => {
+    if (memo?.url !== cfg.url) {
+      const p = load(cfg);
+      memo = { url: cfg.url, p };
+      p.catch(() => memo?.p === p && (memo = null));
+    }
+    return memo.p;
+  };
+  return Object.assign(get, { forget: () => (memo = null) });
 };
-export const forgetSections = () => (sections = null);
 
-async function sectionItems<T extends { title: string; titleSort?: string }>(cfg: Cfg, type: number): Promise<T[]> {
-  const sections = await musicSections(cfg);
-  const all = (await Promise.all(sections.map((s) => api<T>(cfg, `/library/sections/${q(s.key)}/all?type=${type}&sort=titleSort`)))).flatMap(items);
-  return all.sort((a, b) => collator.compare(a.titleSort ?? a.title, b.titleSort ?? b.title));
-}
+export const musicSections = perServer((cfg) =>
+  api<never>(cfg, '/library/sections').then((r) => (r?.MediaContainer?.Directory ?? []).filter((d: { type: string }) => d.type === 'artist') as { key: string }[]),
+);
+
+const perSection = async <T>(cfg: Cfg, path: (key: string) => string) =>
+  (await Promise.all((await musicSections(cfg)).map((s) => api<T>(cfg, path(q(s.key)))))).flatMap(items);
+
+const sectionItems = async <T extends { title: string; titleSort?: string }>(cfg: Cfg, type: number) =>
+  (await perSection<T>(cfg, (key) => `/library/sections/${key}/all?type=${type}&sort=titleSort`)).sort(byTitle);
 
 export async function loadArtists(cfg: Cfg): Promise<Loaded> {
   const list = await sectionItems<Artist>(cfg, 8);
-  return { title: LABELS.artists, summary: list.length ? plural(list.length, 'artist') : '', kind: 'artists', items: list, empty: 'artists' };
+  return { title: LABELS.artists, summary: counted(list.length, 'artist'), kind: 'artists', items: list, empty: 'artists' };
 }
 
 export async function loadAlbums(cfg: Cfg): Promise<Loaded> {
   const list = await sectionItems<Album>(cfg, 9);
-  return { title: LABELS.albums, summary: list.length ? plural(list.length, 'album') : '', kind: 'albums', items: list, empty: 'albums' };
+  return { title: LABELS.albums, summary: counted(list.length, 'album'), kind: 'albums', items: list, empty: 'albums' };
 }
 
 export const popular = (tracks: Track[]) =>
@@ -197,7 +210,7 @@ export async function loadArtist(cfg: Cfg, id: string): Promise<Loaded> {
   const [meta, kids, leaves] = await Promise.all([
     api<Artist>(cfg, `/library/metadata/${q(id)}`),
     api<Album>(cfg, `/library/metadata/${q(id)}/children`),
-    api<Track>(cfg, `/library/metadata/${q(id)}/allLeaves`),
+    api<Track>(cfg, tracksPath({ artist: id })),
   ]);
   const artist = items(meta)[0] ?? { ratingKey: id, title: '' };
   const releases = items(kids), list = playable(items(leaves));
@@ -208,7 +221,7 @@ export async function loadArtist(cfg: Cfg, id: string): Promise<Loaded> {
 }
 
 export async function loadAlbum(cfg: Cfg, id: string): Promise<Loaded> {
-  const [meta, kids] = await Promise.all([api<Album>(cfg, `/library/metadata/${q(id)}`), api<Track>(cfg, `/library/metadata/${q(id)}/children`)]);
+  const [meta, kids] = await Promise.all([api<Album>(cfg, `/library/metadata/${q(id)}`), api<Track>(cfg, tracksPath({ album: id }))]);
   const album = items(meta)[0] ?? { ratingKey: id, title: '' };
   const v = trackView(album.title, items(kids), 'album');
   const list = v.items;
@@ -226,10 +239,7 @@ export async function search(cfg: Cfg, query: string) {
   return hubsOf(await api<never>(cfg, `/hubs/search?query=${q(query.trim())}&limit=20`));
 }
 
-export async function tracksOf(cfg: Cfg, r: { playlist: Playlist } | { album: string } | { artist: string }) {
-  const path = 'playlist' in r ? `/playlists/${q(r.playlist.ratingKey)}/items` : 'album' in r ? `/library/metadata/${q(r.album)}/children` : `/library/metadata/${q(r.artist)}/allLeaves`;
-  return playable(items(await api<Track>(cfg, path)));
-}
+export const tracksOf = async (cfg: Cfg, r: TracksOf) => playable(items(await api<Track>(cfg, tracksPath(r))));
 
 export const albumLine = (a: Album, withArtist: boolean) => [withArtist ? a.parentTitle : '', a.year].filter(Boolean).join(' · ');
 
@@ -247,35 +257,30 @@ export const artistCard = (a: Artist): Card => ({ key: a.ratingKey, title: a.tit
 export const albumCard = (a: Album, withArtist = true): Card => ({ key: a.ratingKey, title: a.title, sub: albumLine(a, withArtist), thumb: a.thumb });
 
 export async function loadRecent(cfg: Cfg): Promise<Loaded> {
-  const all = (await Promise.all((await musicSections(cfg)).map((s) => api<Track>(cfg, `/library/sections/${q(s.key)}/all?type=10&sort=addedAt:desc${page}`)))).flatMap(items);
+  const all = await perSection<Track>(cfg, (key) => `/library/sections/${key}/all?type=10&sort=addedAt:desc${page}`);
   return trackView(LABELS.recent, all.sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, 200), 'recent');
 }
 
 export async function loadHistory(cfg: Cfg): Promise<Loaded> {
-  const all = (await Promise.all((await musicSections(cfg)).map((s) => api<HistoryEntry>(cfg, `/status/sessions/history/all?librarySectionID=${q(s.key)}&sort=viewedAt:desc${page}`)))).flatMap(items);
+  const all = await perSection<HistoryEntry>(cfg, (key) => `/status/sessions/history/all?librarySectionID=${key}&sort=viewedAt:desc${page}`);
   const plays = all.filter((e) => e.type === 'track').sort((a, b) => (b.viewedAt ?? 0) - (a.viewedAt ?? 0)).slice(0, 200);
   if (!plays.length) return trackView(LABELS.history, [], 'history');
   const keys = [...new Set(plays.map((e) => e.ratingKey))];
-  return trackView(LABELS.history, mapHistory(plays, items(await api<Track>(cfg, `/library/metadata/${keys.join(',')}`))), 'history');
+  return trackView(LABELS.history, mapHistory(plays, items(await api<Track>(cfg, `/library/metadata/${keys.map(q).join(',')}`))), 'history');
 }
 
-let server: Promise<string> | null = null;
-let serverUrl = '';
-const itemsUri = async (cfg: Cfg, tracks: Track[]) => {
-  if (serverUrl !== cfg.url) (server = null), (serverUrl = cfg.url);
-  server ??= api(cfg, '/').then((r) => r?.MediaContainer?.machineIdentifier ?? Promise.reject('the server did not say who it is'));
-  server.catch(() => (server = null));
-  const id = await server;
-  return encodeURIComponent(`server://${id}/com.plexapp.plugins.library/library/metadata/${tracks.map((t) => t.ratingKey).join(',')}`);
-};
-export const addToPlaylist = async (cfg: Cfg, p: Playlist, tracks: Track[]) => api(cfg, `/playlists/${p.ratingKey}/items?uri=${await itemsUri(cfg, tracks)}`, 'PUT');
+const machineId = perServer((cfg) => api(cfg, '/').then((r) => r?.MediaContainer?.machineIdentifier ?? Promise.reject('the server did not say who it is')));
+export const forgetServer = () => (musicSections.forget(), machineId.forget());
+const itemsUri = async (cfg: Cfg, tracks: Track[]) =>
+  q(`server://${await machineId(cfg)}/com.plexapp.plugins.library/library/metadata/${tracks.map((t) => t.ratingKey).join(',')}`);
+export const addToPlaylist = async (cfg: Cfg, p: Playlist, tracks: Track[]) => api(cfg, `/playlists/${q(p.ratingKey)}/items?uri=${await itemsUri(cfg, tracks)}`, 'PUT');
 export const createPlaylist = async (cfg: Cfg, title: string, tracks: Track[]) =>
   api(cfg, `/playlists?type=audio&smart=0&title=${q(title)}&uri=${await itemsUri(cfg, tracks)}`, 'POST');
-export const removeFromPlaylist = (cfg: Cfg, p: Playlist, t: Track) => api(cfg, `/playlists/${p.ratingKey}/items/${t.playlistItemID}`, 'DELETE');
-export const renamePlaylist = (cfg: Cfg, p: Playlist, title: string) => api(cfg, `/playlists/${p.ratingKey}?title=${q(title)}`, 'PUT');
-export const deletePlaylist = (cfg: Cfg, p: Playlist) => api(cfg, `/playlists/${p.ratingKey}`, 'DELETE');
+export const removeFromPlaylist = (cfg: Cfg, p: Playlist, t: Track) => api(cfg, `/playlists/${q(p.ratingKey)}/items/${t.playlistItemID}`, 'DELETE');
+export const renamePlaylist = (cfg: Cfg, p: Playlist, title: string) => api(cfg, `/playlists/${q(p.ratingKey)}?title=${q(title)}`, 'PUT');
+export const deletePlaylist = (cfg: Cfg, p: Playlist) => api(cfg, `/playlists/${q(p.ratingKey)}`, 'DELETE');
 
-export const scrobble = (cfg: Cfg, t: Track) => api(cfg, `/:/scrobble?key=${t.ratingKey}&identifier=com.plexapp.plugins.library`);
+export const scrobble = (cfg: Cfg, t: Track) => api(cfg, `/:/scrobble?key=${q(t.ratingKey)}&identifier=com.plexapp.plugins.library`);
 
 export type Lyrics = { timed: boolean; lines: { at: number | null; text: string }[] };
 
@@ -303,13 +308,13 @@ export function parseLyrics(body: unknown): Lyrics | null {
         if (o) offset = Number(o[1]) / 1000;
         continue;
       }
-      const text = row.trim().slice(head[0].length).trim();
+      const text = row.trim().slice(head[0].length).replace(/<\d+:\d{2}(?:[.:]\d{1,3})?>/g, '').trim();
       for (const [, m, s, f] of head[0].matchAll(/\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]/g))
         timed.push({ at: Number(m) * 60 + Number(s) + (f ? Number(f) / 10 ** f.length : 0), text });
     }
     if (timed.length)
       return { timed: true, lines: timed.map((l) => ({ at: Math.max(0, l.at - offset), text: l.text })).sort((a, b) => a.at - b.at) };
-    const lines = rows.map((r) => ({ at: null, text: r.trim() }));
+    const lines = rows.filter((r) => !/^\[(?:ar|al|ti|au|by|re|ve|la|lang|length|offset|#):[^\]]*\]$/i.test(r.trim())).map((r) => ({ at: null, text: r.trim() }));
     while (lines.length && !lines[lines.length - 1].text) lines.pop();
     return lines.length ? { timed: false, lines } : null;
   }

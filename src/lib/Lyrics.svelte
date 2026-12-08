@@ -7,6 +7,7 @@
 <script lang="ts">
   import { getContext, untrack } from 'svelte';
   import { loadLyrics, type Cfg, type Track } from './plex';
+  import { reduced } from './ui';
 
   type Props = { track: Track; position: number; onseek: (at: number) => void };
   let { track, position, onseek }: Props = $props();
@@ -25,7 +26,10 @@
     let live = true;
     phase = 'loading';
     let p = cache.get(key);
-    if (!p) cache.set(key, (p = loadLyrics(c, t)));
+    if (!p) {
+      cache.set(key, (p = loadLyrics(c, t)));
+      if (cache.size > 50) cache.delete(cache.keys().next().value!);
+    }
     p.then(
       (l) => live && ((lyrics = l), (phase = 'ready')),
       () => {
@@ -45,12 +49,12 @@
 
   let pausedUntil = 0;
   const hold = () => (pausedUntil = Date.now() + 4000);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = reduced();
   $effect(() => {
     const el = list?.querySelectorAll<HTMLElement>('li')[now];
     if (!list || !el || Date.now() < pausedUntil) return;
     const top = el.offsetTop - list.clientHeight * 0.28;
-    list.scrollTo({ top: Math.max(0, top), behavior: reduced ? 'auto' : 'smooth' });
+    list.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
   });
 </script>
 

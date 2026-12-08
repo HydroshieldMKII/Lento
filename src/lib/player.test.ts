@@ -17,7 +17,7 @@ const make = () => {
 const keys = (p: Player) => p.queue.map((x) => x.ratingKey).join(' ');
 const polled = (p: Player, s: Partial<Status>) => (inv.mockResolvedValueOnce(status(s)), p.poll());
 
-beforeEach(() => inv.mockReset());
+beforeEach(() => inv.mockReset().mockResolvedValue(undefined));
 
 describe('player', () => {
   it('a start waits for the engine, then takes what it says', async () => {
@@ -107,6 +107,28 @@ describe('player', () => {
     expect(await failing).toBe('stale');
     await expect(p.playRoute(() => Promise.reject('down'))).rejects.toBe('down');
     expect(await p.playRoute(async () => [])).toBe('empty');
+  });
+  it('a pause is not undone by a status asked for before it', async () => {
+    const p = make();
+    await p.play(list(2), 0, false);
+    let answer!: (s: Status) => void;
+    inv.mockReturnValueOnce(new Promise<Status>((r) => (answer = r)));
+    const late = p.poll();
+    p.setPaused(true);
+    answer(status({ index: 0, position: 5 }));
+    await late;
+    expect(p.status.paused).toBe(true);
+  });
+  it('a track played again from the start is scrobbled again', async () => {
+    const p = make();
+    inv.mockResolvedValue(null);
+    await p.play(list(2), 0, false);
+    const scrobbles = () => inv.mock.calls.filter(([c, a]) => c === 'plex' && String((a as { url: string }).url).includes('/:/scrobble')).length;
+    await polled(p, { index: 0, position: 190 });
+    await p.seek(0);
+    await polled(p, { index: 0, position: 1 });
+    await polled(p, { index: 0, position: 190 });
+    expect(scrobbles()).toBe(2);
   });
   it('clear stops and empties, and drops a card Play in flight', async () => {
     const p = make();

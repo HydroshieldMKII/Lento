@@ -3,6 +3,7 @@
   import Art from './Art.svelte';
   import Icon from './Icon.svelte';
   import { added, time, trackArt, type Sort, type SortKey, type Track } from './plex';
+  import { reduced } from './ui';
 
   type Props = {
     tracks: Track[];
@@ -21,6 +22,9 @@
 
   const menuOpen = getContext<() => boolean>('menuOpen');
   let menuFor = $state(-1);
+  $effect(() => {
+    if (!menuOpen()) menuFor = -1;
+  });
   function menuAt(e: MouseEvent, i: number) {
     if (!onmenu) return;
     e.preventDefault();
@@ -53,26 +57,33 @@
   $effect(() => {
     const n = tracks.length;
     const box = scrollerOf(list);
+    const page = box === document.documentElement;
+    const scroller = page ? window : box;
     const measure = () => {
-      const top = list.getBoundingClientRect().top - box.getBoundingClientRect().top - (box === list ? list.scrollTop : 0);
+      const top = list.getBoundingClientRect().top - (page ? 0 : box.getBoundingClientRect().top) - (box === list ? list.scrollTop : 0);
       const a = Math.floor(-top / H / STEP) * STEP - STEP;
       const b = Math.ceil((box.clientHeight - top) / H / STEP) * STEP + STEP;
-      from = Math.min(n, Math.max(0, a));
-      to = Math.min(n, Math.max(from + STEP, b));
+      const f = Math.min(n, Math.max(0, a));
+      const t = Math.min(n, Math.max(f + STEP, b));
+      const held = document.activeElement?.closest('li[aria-posinset]');
+      const k = held && list.contains(held) ? Number(held.getAttribute('aria-posinset')) - 1 : -1;
+      if (k >= 0 && (k < f || k >= t)) list.focus({ preventScroll: true });
+      from = f;
+      to = t;
     };
     measure();
-    box.addEventListener('scroll', measure, { passive: true });
+    scroller.addEventListener('scroll', measure, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(box);
-    return () => (box.removeEventListener('scroll', measure), ro.disconnect());
+    return () => (scroller.removeEventListener('scroll', measure), ro.disconnect());
   });
 
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = reduced();
   let first = true;
   $effect(() => {
     if (!follow) return;
-    void currentKey;
-    const behavior = first || reduced ? 'instant' : 'smooth';
+    void currentKey, at;
+    const behavior = first || still ? 'instant' : 'smooth';
     first = false;
     tick().then(() => at >= 0 && list?.scrollTo({ top: Math.max(0, at - 1) * H, behavior }));
   });
@@ -97,7 +108,7 @@
   </div>
 {/if}
 
-<ol class="tracks" bind:this={list} style:--above="{from * H}px" style:--below="{(tracks.length - to) * H}px">
+<ol class="tracks" tabindex="-1" bind:this={list} style:--above="{from * H}px" style:--below="{(tracks.length - to) * H}px">
   {#each rows as t, j (from + j)}
     {@const i = from + j}
     <li aria-setsize={tracks.length} aria-posinset={i + 1} aria-current={String(i === at) as 'true' | 'false'} class:played={follow && currentIndex != null && i < currentIndex} class:menu-open={menuFor === i && menuOpen()}>

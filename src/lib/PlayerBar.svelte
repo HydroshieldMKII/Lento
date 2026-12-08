@@ -31,7 +31,8 @@
 
   let dragging = $state(false);
   let dragValue = $state(0);
-  let volume = $state(Number(localStorage.getItem('volume') ?? 100));
+  const stored = Number(localStorage.getItem('volume') ?? 100);
+  let volume = $state(Number.isFinite(stored) ? Math.min(100, Math.max(0, stored)) : 100);
   let muted = $state(false);
 
   const length = $derived(track ? Math.floor((track.duration ?? 0) / 1000) : 0);
@@ -65,7 +66,7 @@
 
   $effect(() => {
     localStorage.setItem('volume', String(volume));
-    invoke('volume', { volume: muted ? 0 : volume / 100 });
+    invoke('volume', { volume: muted ? 0 : volume / 100 }).catch(() => {});
   });
 </script>
 

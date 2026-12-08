@@ -1,5 +1,5 @@
 <script lang="ts" generics="T">
-  import { getContext } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import Art from './Art.svelte';
   import Icon from './Icon.svelte';
   import { fold, type Card } from './plex';
@@ -8,6 +8,9 @@
   let { items, card, noun, onopen, onplay, onmenu, query = '' }: Props = $props();
   const menuOpen = getContext<() => boolean>('menuOpen');
   let menuFor = $state<string | null>(null);
+  $effect(() => {
+    if (!menuOpen()) menuFor = null;
+  });
   const ask = (x: T, key: string, px: number, py: number) => ((menuFor = key), onmenu?.(x, px, py));
 
   const px = devicePixelRatio > 1.5 ? 640 : 328;
@@ -25,7 +28,7 @@
   let row = $state(0);
   const sizeChunks = (ul: HTMLElement) => {
     const measure = () => {
-      row = ul.firstElementChild?.getBoundingClientRect().height || row;
+      row = ul.firstElementChild?.getBoundingClientRect().height || untrack(() => row);
       grid?.style.setProperty('--chunk', `${ul.getBoundingClientRect().height - 12}px`);
     };
     measure();

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => p }));
-import { albumLine, hubsOf, popular, routeKey, fold, forgetSections, loadHistory, loadLyrics, musicSections, lyricStream, mapHistory, parseLyrics, minutes, playOrder, playable, plural, reorder, sortCards, sortTracks, total, type Track } from './plex';
+import { addToPlaylist, albumLine, hubsOf, popular, routeKey, fold, forgetServer, loadHistory, loadLyrics, musicSections, lyricStream, mapHistory, parseLyrics, minutes, playOrder, playable, plural, reorder, sortCards, sortTracks, total, type Track } from './plex';
 
 const t = (ratingKey: string, duration?: number, key?: string): Track => ({ ratingKey, duration, Media: key ? [{ Part: [{ key }] }] : undefined });
 
@@ -134,6 +134,10 @@ describe('lyrics', () => {
     expect(parseLyrics('[Verse 1]\none\n\ntwo\n\n')).toEqual({ timed: false, lines: [{ at: null, text: '[Verse 1]' }, { at: null, text: 'one' }, { at: null, text: '' }, { at: null, text: 'two' }] });
     expect(parseLyrics('')).toBeNull();
   });
+  it('drops word timings and LRC header tags', () => {
+    expect(parseLyrics('[00:01.00]<00:01.00>Hello <00:01.50>world')?.lines).toEqual([{ at: 1, text: 'Hello world' }]);
+    expect(parseLyrics('[ar:Someone]\n[ti:Song]\nline one')).toEqual({ timed: false, lines: [{ at: null, text: 'line one' }] });
+  });
   it('reads structured lines', () => {
     const body = { MediaContainer: { Lyrics: [{ Line: [{ Span: [{ startOffset: 1500, text: 'a ' }, { text: 'b' }] }, { Span: [{ text: 'c' }] }] }] } };
     expect(parseLyrics(body)).toEqual({ timed: true, lines: [{ at: 1.5, text: 'a b' }, { at: null, text: 'c' }] });
@@ -156,9 +160,21 @@ describe('lyrics', () => {
 describe('musicSections', () => {
   const dirs = { MediaContainer: { Directory: [{ type: 'artist', key: '1' }, { type: 'movie', key: '2' }] } };
   const cfg = { url: 'http://s1', token: 't' };
+  it('forgetServer also forgets the server id used for playlist edits', async () => {
+    const inv = vi.mocked(invoke);
+    inv.mockReset();
+    inv.mockImplementation(async (_c, a) => ((a as { url: string }).url === 'http://s1/' ? { MediaContainer: { machineIdentifier: 'm' } } : null));
+    forgetServer();
+    const p = { ratingKey: '1', title: 'p' };
+    await addToPlaylist(cfg, p, [t('9')]);
+    await addToPlaylist(cfg, p, [t('9')]);
+    forgetServer();
+    await addToPlaylist(cfg, p, [t('9')]);
+    expect(inv.mock.calls.filter(([, a]) => (a as { url: string }).url === 'http://s1/')).toHaveLength(2);
+  });
   it('asks once, retries after a failure, and resets for another server', async () => {
     const inv = vi.mocked(invoke);
-    forgetSections();
+    forgetServer();
     inv.mockClear();
     inv.mockResolvedValue(dirs);
     expect(await musicSections(cfg)).toEqual([{ type: 'artist', key: '1' }]);
@@ -166,7 +182,7 @@ describe('musicSections', () => {
     expect(inv).toHaveBeenCalledTimes(1);
     await musicSections({ ...cfg, url: 'http://s2' });
     expect(inv).toHaveBeenCalledTimes(2);
-    forgetSections();
+    forgetServer();
     inv.mockRejectedValueOnce('down');
     await expect(musicSections(cfg)).rejects.toBe('down');
     await Promise.resolve();
@@ -178,7 +194,7 @@ describe('musicSections', () => {
 describe('history', () => {
   it('asks each music section for its own plays, latest first', async () => {
     const inv = vi.mocked(invoke);
-    forgetSections();
+    forgetServer();
     inv.mockReset();
     const asked: string[] = [];
     inv.mockImplementation(async (_cmd, a) => {
@@ -192,7 +208,7 @@ describe('history', () => {
     const r = await loadHistory({ url: 'http://h', token: 't' });
     expect(asked.filter((u) => u.includes('/history/')).map((u) => u.match(/librarySectionID=(\d+)/)?.[1])).toEqual(['1', '3']);
     expect(r.items.map((x) => x.ratingKey)).toEqual(['b', 'a']);
-    forgetSections();
+    forgetServer();
     inv.mockReset();
   });
 });

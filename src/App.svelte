@@ -1,12 +1,12 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { listen } from '@tauri-apps/api/event';
   import { onMount, setContext, tick } from 'svelte';
-  import { COPY, LABELS, addToPlaylist, albumCard, albumRoute, api, artistCard, artistRoute, artUrlFor, createPlaylist, deletePlaylist, loadAlbum, loadAlbums, loadArtist, loadArtists, loadHistory, forgetSections, loadPlaylists, loadRecent, removeFromPlaylist, renamePlaylist, routeKey, trackArt, loadPlaylist, playlistCard, sortCards, sortTracks, tracksOf, type CardSort, type Cfg, type Loaded, type Playlist, type Route, type Sort, type Track } from './lib/plex';
+  import { COPY, LABELS, addToPlaylist, albumCard, albumRoute, api, artistCard, artistRoute, createPlaylist, deletePlaylist, loadAlbum, loadAlbums, loadArtist, loadArtists, loadHistory, forgetServer, loadPlaylists, loadRecent, removeFromPlaylist, renamePlaylist, routeKey, loadPlaylist, playlistCard, sortCards, sortTracks, tracksOf, type CardSort, type Cfg, type Loaded, type Playlist, type Route, type Sort, type Track } from './lib/plex';
   import ArtistView from './lib/ArtistView.svelte';
   import NowPlaying from './lib/NowPlaying.svelte';
   import { forgetLyrics } from './lib/Lyrics.svelte';
   import PlayerBar from './lib/PlayerBar.svelte';
+  import { mediaControls } from './lib/media.svelte';
   import { player } from './lib/player.svelte';
   import PlaylistDialogs, { type Ask } from './lib/PlaylistDialogs.svelte';
   import Art from './lib/Art.svelte';
@@ -23,10 +23,17 @@
 
   type Loader = (cfg: Cfg) => Promise<Loaded>;
 
-  let cfg = $state<Cfg | null>(JSON.parse(localStorage.getItem('cfg') ?? 'null'));
+  const saved = <T,>(key: string, fallback: T): T => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '') ?? fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  let cfg = $state<Cfg | null>(saved('cfg', null));
   let route = $state.raw<Route>({ view: 'playlists' });
   let root = $state<keyof typeof LABELS>('playlists');
-  type Snap = { route: Route; title: string; result: Loaded | null; sort: Sort; anchor: number };
+  type Snap = { route: Route; title: string; result: Loaded | null; sort: Sort; anchor: number; np: boolean };
   let trail = $state.raw<Snap[]>([]);
   let ahead = $state.raw<Snap[]>([]);
   let heading = $state('');
@@ -42,13 +49,15 @@
   let nowOpen = $state(false);
   let queueOpen = $state(false);
   let sort = $state<Sort>(null);
-  let played = $state<Record<string, number>>(JSON.parse(localStorage.getItem('played') ?? '{}'));
+  let played = $state<Record<string, number>>(saved('played', {}));
   let headingEl: HTMLHeadingElement;
   let mainEl: HTMLElement;
   let scrolled = $state(false);
 
   let renderSeq = 0;
+  let served = $state.raw<Cfg | null>(null);
   setContext('cfg', () => cfg);
+  setContext('served', () => served);
   setContext('menuOpen', () => !!menu);
   const pl = $derived('playlist' in route ? route.playlist : null);
 
@@ -105,15 +114,16 @@
   }
 
   function go(r: Route) {
-    closeNow();
     const settings = page === 'settings';
+    const from = snap(settings ? -1 : anchorOf());
+    closeNow();
     if (routeKey(r) === routeKey(route)) return settings ? showPage('library') : undefined;
     ahead = [];
-    trail = [...trail, snap(settings ? -1 : anchorOf())].slice(-50);
+    trail = [...trail, from].slice(-50);
     return open(r);
   }
 
-  const snap = (anchor = anchorOf()): Snap => ({ route, title: heading, result, sort, anchor });
+  const snap = (anchor = anchorOf()): Snap => ({ route, title: heading, result, sort, anchor, np: nowOpen });
 
   let held: number | null = null;
   function anchorOf() {
@@ -146,8 +156,13 @@
   }
 
   async function restore(s: Snap) {
+    closeNow();
     gridQuery = '';
-    if (!s.result || 'search' in s.route) return open(s.route);
+    if (!s.result || 'search' in s.route) {
+      await open(s.route);
+      if (s.np && player.track) openNow();
+      return;
+    }
     ++renderSeq;
     page = 'library';
     sort = s.sort;
@@ -165,8 +180,9 @@
       if (chunk) chunk.style.contentVisibility = 'visible';
       li.scrollIntoView({ block: 'start' });
       if (chunk) chunk.style.contentVisibility = '';
-    } else if (s.anchor <= 0) mainEl.scrollTop = 0;
+    } else if (!ol) mainEl.scrollTop = 0;
     headingEl.focus({ preventScroll: true });
+    if (s.np && player.track) openNow();
     if (pl || routeKey(route) === 'view:playlists') refresh();
   }
 
@@ -207,7 +223,7 @@
     if (did) notify(did);
   }
   const dequeue = (pos: number) => player.dequeue(pos) && notify('Removed from queue');
-  const jump = (i: number) => player.start(i).then(() => player.setPaused(false));
+  const jump = (i: number) => player.start(i).then(() => player.setPaused(false), () => {});
   const queueMenu = (i: number, x: number, y: number) => trackMenu(player.queue[i], x, y, null, i);
 
   let notice = $state('');
@@ -313,7 +329,9 @@
     ask = null;
     if (!(await edit('delete the playlist', () => deletePlaylist(cfg!, p), `Deleted ${p.title}`))) return;
     if (pl?.ratingKey === p.ratingKey) return home();
-    ahead = ahead.filter((s) => !('playlist' in s.route && s.route.playlist.ratingKey === p.ratingKey));
+    const other = (s: Snap) => !('playlist' in s.route && s.route.playlist.ratingKey === p.ratingKey);
+    trail = trail.filter(other);
+    ahead = ahead.filter(other);
     refresh();
   }
 
@@ -323,14 +341,15 @@
     } catch (e) {
       return String(e);
     }
-    if (page !== 'settings') return null;
+    const left = page !== 'settings';
     if (c.url !== cfg?.url || c.token !== cfg?.token) player.clear();
     cfg = c;
     forgetLyrics();
-    forgetSections();
+    forgetServer();
     cache.clear();
     localStorage.setItem('cfg', JSON.stringify(c));
-    home();
+    if (left) open(route);
+    else home();
     return null;
   }
 
@@ -392,54 +411,27 @@
     localStorage.setItem('shuffle', player.shuffle ? '1' : '0');
   });
   $effect(() => {
-    if (cfg) invoke('set_server', { url: cfg.url, token: cfg.token });
+    const c = cfg;
+    if (c) invoke('set_server', { url: c.url, token: c.token }).then(() => (served = c), () => {});
   });
 
-  $effect(() => {
-    if (!player.track || !cfg) return;
-    const path = trackArt(player.track);
-    invoke('media_track', {
-      title: player.track.title ?? '',
-      artist: player.track.grandparentTitle ?? '',
-      album: player.track.parentTitle ?? '',
-      duration: player.track.duration ? player.track.duration / 1000 : null,
-      art: path ? artUrlFor(cfg, path, 328) : null,
-      token: cfg.token,
-    }).catch(() => {});
-  });
-  let told = { state: '', key: '', t: 0 };
-  $effect(() => {
-    const state = !player.track ? 'stopped' : player.status.paused ? 'paused' : 'playing';
-    const key = player.track?.ratingKey ?? '';
-    if (state === told.state && key === told.key && (state !== 'playing' || Date.now() - told.t < 1000)) return;
-    told = { state, key, t: Date.now() };
-    invoke('media_state', { state, position: player.status.position }).catch(() => {});
-  });
+  mediaControls(player, () => cfg);
   $effect(() => {
     localStorage.setItem('repeat', player.repeat);
-    invoke('repeat', { mode: player.repeat });
+    invoke('repeat', { mode: player.repeat }).catch(() => {});
   });
 
   onMount(() => {
-    invoke('stop');
+    invoke('stop').catch(() => {});
     headingEl.focus();
     open({ view: 'playlists' });
     if (!cfg) showPage('settings');
     const seen = new IntersectionObserver(([e]) => (scrolled = !e.isIntersecting), { root: mainEl, rootMargin: '-48px 0px 0px 0px' });
     seen.observe(headingEl);
     const id = setInterval(() => player.poll().catch(() => {}), 500);
-    const unlisten = listen<[string, number]>('media', ({ payload: [action, secs] }) => {
-      if (action === 'play' || action === 'pause') player.setPaused(action === 'pause');
-      else if (action === 'toggle') player.track && player.setPaused(!player.status.paused);
-      else if (action === 'next') player.next();
-      else if (action === 'previous') player.prev();
-      else if (action === 'seek') player.seek(secs);
-      else if (action === 'skip') player.skip(secs);
-    });
     return () => {
       clearInterval(id);
       seen.disconnect();
-      unlisten.then((f) => f());
     };
   });
 
@@ -468,11 +460,10 @@
 <svelte:window
   {onkeydown}
   {onfocusin}
-  onpointerdown={() => document.body.classList.remove('keys')}
+  onpointerdown={() => ((tabbed = false), document.body.classList.remove('keys'))}
   onmouseup={(e) => {
     if ((e.button !== 3 && e.button !== 4) || menu || ask || page !== 'library' || !(e.button === 3 ? trail : ahead).length) return;
     e.preventDefault();
-    closeNow();
     e.button === 3 ? back() : forward();
   }}
 />

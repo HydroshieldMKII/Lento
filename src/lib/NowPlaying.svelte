@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import Art from './Art.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
   import TrackList from './TrackList.svelte';
   import { trackArt, type Track } from './plex';
+  import { reduced, refocus } from './ui';
 
   type Props = { track: Track; queue: Track[]; current: number; onjump: (i: number) => void; onclose: () => void; onmenu: (i: number, x: number, y: number) => void; onartist?: (t: Track) => void; onalbum?: (t: Track) => void; position: number; onseek: (at: number) => void; format: string };
   let { track, queue, current, onjump, onclose, onmenu, onartist, onalbum, position, onseek, format }: Props = $props();
@@ -14,19 +15,14 @@
   let closeBtn: HTMLButtonElement;
   const art = $derived(trackArt(track));
 
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const out = { duration: reduced ? 0 : 200 };
+  const out = { duration: reduced() ? 0 : 200 };
 
   onMount(() => {
     closeBtn.focus();
     document.body.classList.add('now-playing');
     return () => {
       document.body.classList.remove('now-playing');
-      tick().then(() => {
-        if (document.activeElement !== document.body) return;
-        const b = document.getElementById('np-open') as HTMLButtonElement | null;
-        (b && !b.disabled ? b : document.getElementById('heading'))?.focus();
-      });
+      refocus('np-open');
     };
   });
 </script>

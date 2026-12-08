@@ -24,6 +24,7 @@
   $effect(() => {
     const q = query.trim(), c = cfg(), n = ++seq;
     if (!q || !c) return void ((res = null), (failed = ''));
+    failed = '';
     const id = setTimeout(() => search(c, q).then((r) => n === seq && ((res = { ...r, q }), (failed = '')), () => n === seq && ((res = null), (failed = 'search'))), 250);
     return () => clearTimeout(id);
   });

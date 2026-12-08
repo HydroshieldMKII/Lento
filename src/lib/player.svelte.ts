@@ -25,7 +25,7 @@ export class Player {
   start = async (pos: number, at = 0) => {
     const cfg = this.cfg();
     if (!cfg) return;
-    if (pos !== this.current) this.#scrobbled = false;
+    if (pos !== this.current || at === 0) this.#scrobbled = false;
     this.current = pos;
     this.status.position = at;
     this.pending = { index: pos, at };
@@ -78,7 +78,7 @@ export class Player {
     this.pending = { index: this.current, at, quiet: this.pending ? this.pending.quiet : true };
     this.#sent = true;
     ++this.#cmds;
-    invoke('queue', { urls: this.#urls(cfg), index: this.current, at });
+    invoke('queue', { urls: this.#urls(cfg), index: this.current, at }).catch(() => {});
   };
 
   setShuffle = (on: boolean) => {
@@ -91,7 +91,7 @@ export class Player {
   enqueue = (tracks: Track[], next: boolean) => {
     if (!this.cfg()) return null;
     if (this.current == null) {
-      this.play(tracks, 0, this.shuffle);
+      this.play(tracks, 0, this.shuffle).catch(() => {});
       return null;
     }
     const added = tracks.map((_, k) => this.source.length + k);
@@ -111,14 +111,15 @@ export class Player {
   };
 
   setPaused = (p: boolean) => {
+    ++this.#cmds;
     this.status.paused = p;
-    invoke('pause', { paused: p });
+    invoke('pause', { paused: p }).catch(() => {});
   };
 
   clear = () => {
     ++this.#asked;
     ++this.#cmds;
-    invoke('stop');
+    invoke('stop').catch(() => {});
     this.source = this.from = [];
     this.order = [];
     this.current = null;

@@ -1,14 +1,15 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import { coverSrc, type Cfg } from './plex';
+  import { reduced } from './ui';
 
   let { path, px, id, fade = 0 }: { path?: string; px: 104 | 328 | 640; id?: string; fade?: number } = $props();
-  const cfg = getContext<() => Cfg | null>('cfg');
+  const cfg = getContext<() => Cfg | null>('served');
   const src = $derived.by(() => {
     const c = cfg();
     return path && c ? coverSrc(c, path, px) : null;
   });
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = reduced();
   const hold = (_: Element, o: { duration: number }) => ({ duration: o.duration, css: (t: number) => `opacity: ${Math.min(1, t * 2)}` });
 </script>
 
@@ -21,7 +22,7 @@
         class:fading={fade > 0} style:--fade={fade ? `${fade}ms` : null}
         onload={(e) => fade && e.currentTarget.classList.add('shown')}
         onerror={(e) => e.currentTarget.remove()}
-        out:hold={{ duration: reduced ? 0 : fade * 2 }}
+        out:hold={{ duration: still ? 0 : fade * 2 }}
       />
     {/key}
   {/if}
