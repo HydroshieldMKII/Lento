@@ -43,12 +43,6 @@ On first launch, enter your server address (`http://<server-ip>:32400`) and your
 | Menu key or right click | Track and playlist options |
 | Esc | Close Now playing, the queue or a menu |
 
-## Bit-perfect playback
-
-Lento runs the output device at each file's own sample rate. On Linux it asks PipeWire to switch the device clock while it plays, so no `allowed-rates` setup is needed; on macOS it sets the DAC's rate itself. A rate the device cannot run is resampled to the nearest one it can.
-
-Keep the system volume and Lento's volume at 100%.
-
 ## Development
 
 Requires Rust and Node. On Fedora: `sudo dnf install webkit2gtk4.1-devel alsa-lib-devel dbus-devel`.
