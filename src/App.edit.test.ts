@@ -117,7 +117,6 @@ describe('App editing', () => {
     await screen.findByText('Mix');
     expect((JSON.parse(localStorage.getItem('cfg')!) as { token: string }).token).toBe('t2');
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    await screen.findByText('Mix');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 });

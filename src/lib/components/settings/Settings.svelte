@@ -8,9 +8,8 @@
     showFormat: boolean;
     onformat: (on: boolean) => void;
     onsave: (c: Cfg) => Promise<string | null>;
-    oncancel: (() => void) | null;
   };
-  let { cfg, showFormat, onformat, onsave, oncancel }: Props = $props();
+  let { cfg, showFormat, onformat, onsave }: Props = $props();
   let url = $state(untrack(() => cfg?.url ?? ''));
   let token = $state(untrack(() => cfg?.token ?? ''));
   let busy = $state(false);
@@ -34,7 +33,6 @@
   </p>
   {#if error}<p class="form-error" role="alert">Could not connect: {error}</p>{/if}
   <div class="form-actions">
-    {#if oncancel}<button type="button" class="btn ghost" id="cancel" onclick={oncancel}>Cancel</button>{/if}
     <button type="submit" class="btn filled" disabled={busy}>{busy ? 'Connecting…' : 'Save'}</button>
   </div>
 </form>

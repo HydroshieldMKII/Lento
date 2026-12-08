@@ -44,7 +44,7 @@
 </script>
 
 {#if nav.page === 'settings'}
-  <Settings cfg={nav.cfg} {showFormat} {onformat} onsave={actions.save} oncancel={nav.cfg ? () => nav.showPage('library') : null} />
+  <Settings cfg={nav.cfg} {showFormat} {onformat} onsave={actions.save} />
 {:else if !nav.cfg}
   <StateView line={COPY.connect[0]} detail={COPY.connect[1]} actions={[{ label: 'Open settings', kind: 'filled', run: openSettings }]} />
 {:else if 'search' in nav.route}

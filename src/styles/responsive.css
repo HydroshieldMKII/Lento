@@ -61,6 +61,7 @@ header.round .head-main > .art { border-radius: 50%; }
 #search-field { width: min(100%, 420px); }
 #content li { scroll-margin-top: 88px; }
 #content .grid li { scroll-margin-top: 48px; }
+.settings.audio-info { max-width: 720px; }
 .audio-info dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13px; }
 .audio-info dt { grid-column: 1; color: var(--muted); }
 .audio-info dd { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
