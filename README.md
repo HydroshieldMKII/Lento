@@ -1,5 +1,10 @@
 # Lento
 
+[![Release](https://img.shields.io/github/v/release/HydroshieldMKII/Lento)](https://github.com/HydroshieldMKII/Lento/releases/latest)
+[![Frontend](https://img.shields.io/github/actions/workflow/status/HydroshieldMKII/Lento/frontend.yml?branch=main&label=frontend)](https://github.com/HydroshieldMKII/Lento/actions/workflows/frontend.yml)
+[![Backend](https://img.shields.io/github/actions/workflow/status/HydroshieldMKII/Lento/backend.yml?branch=main&label=backend)](https://github.com/HydroshieldMKII/Lento/actions/workflows/backend.yml)
+[![License](https://img.shields.io/github/license/HydroshieldMKII/Lento)](LICENSE)
+
 A minimal, bit-perfect desktop player for your Plex music library.
 
 Browse your playlists, artists and albums, search the whole library, and queue up what plays next.

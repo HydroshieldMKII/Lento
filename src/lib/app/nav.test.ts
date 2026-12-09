@@ -7,6 +7,7 @@ const loadPlaylists = vi.fn();
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), loadArtists, loadPlaylists }));
 
+const { anchorOf, scrollToAnchor } = await import('./scroll');
 const { createQueryClient, forgetLibrary, libraryQuery, persistLibrary, viewOf } = await import('./library');
 const loaded = { title: 'x' } as Loaded;
 
@@ -175,5 +176,20 @@ describe('library cache', () => {
     await view(n).reload();
     expect(view(n).error).toBeNull();
     expect(view(n).result).toEqual(loaded);
+  });
+});
+
+describe('scroll anchor', () => {
+  it('remembers the top row of a scrolled list, and nothing for a filtered grid', () => {
+    const main = document.createElement('main');
+    const list = { anchor: () => 7, scrollTo: vi.fn() };
+
+    expect(anchorOf(main, '', list)).toBe(0);
+    main.scrollTop = 40;
+    expect([anchorOf(main, '', list), anchorOf(main, '', null), anchorOf(main, 'q', list)]).toEqual([7, 0, -1]);
+    scrollToAnchor(main, 7, list);
+    expect([list.scrollTo.mock.calls, main.scrollTop]).toEqual([[[7]], 40]);
+    scrollToAnchor(main, -1, list);
+    expect(main.scrollTop).toBe(0);
   });
 });

@@ -43,4 +43,7 @@ jobs:
       - run: mkdir -p ../dist && touch ../dist/index.html
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo llvm-cov --fail-under-lines 80
+      - run: echo 'pcm.!default { type null }' > "$RUNNER_TEMP/asound.conf"
+      - run: cargo llvm-cov --fail-under-lines 80 -- --include-ignored --skip plays_over_http_on_the_device
+        env:
+          ALSA_CONFIG_PATH: ${{ runner.temp }}/asound.conf

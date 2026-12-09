@@ -59,3 +59,12 @@ fn the_page_sets_the_server_the_covers_come_from() {
     let server = w.state::<super::plex::Server>().0.lock().unwrap().clone();
     assert_eq!(server, Some(("http://10.0.0.2:32400".into(), "t".into())));
 }
+
+#[test]
+fn the_page_tells_the_media_center_with_the_argument_names_it_sends() {
+    let w = app();
+    w.manage(super::media::Media::default());
+    call(&w, "media_track", json!({ "title": "t", "artist": "a", "album": "b", "duration": 1.5, "art": null })).unwrap();
+    call(&w, "media_state", json!({ "state": "playing", "position": 1.0 })).unwrap();
+    assert!(call(&w, "media_track", json!({ "title": "t" })).is_err(), "a missing argument is refused");
+}

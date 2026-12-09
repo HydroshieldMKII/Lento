@@ -69,6 +69,11 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
         </label>
       </section>
       <AudioInfo />
+      {import.meta.env.VITE_BUILD && (
+        <div className="settings">
+          <p className="help">Build {import.meta.env.VITE_BUILD}</p>
+        </div>
+      )}
     </>
   );
 }

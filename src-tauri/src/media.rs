@@ -6,6 +6,7 @@ use std::time::Duration;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
+#[derive(Default)]
 pub struct Media {
     controls: Mutex<Option<MediaControls>>,
     seq: AtomicU64,

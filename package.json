@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "VITE_BUILD=\"$(git log -1 --format='%h · %cs' 2>/dev/null)\" vite build",
     "preview": "vite preview",
     "check": "tsc -p tsconfig.json",
     "test": "vitest run",

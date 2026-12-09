@@ -73,6 +73,13 @@ describe('App navigation', () => {
     fireEvent.click(row('Band'));
     await screen.findByRole('heading', { name: 'Popular' });
     expect(screen.getByRole('heading', { name: 'Releases' })).toBeTruthy();
+    fireEvent.click(row('Song 2'));
+    expect(sent('play').at(-1)?.args).toMatchObject({ index: 1 });
+    fireEvent.contextMenu(row('Song 1'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add to queue' }));
+    await screen.findByText('Added to queue');
+    fireEvent.click(screen.getByRole('button', { name: 'Play Record' }));
+    await waitFor(() => expect(sent('play').length).toBe(2));
 
     fireEvent.click(
       screen
@@ -82,7 +89,7 @@ describe('App navigation', () => {
     );
 
     await screen.findByText('2001 · 3 tracks · 10 min');
-    fireEvent.click(screen.getByRole('button', { name: 'Band' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Band' })[0]!);
     await screen.findByRole('heading', { name: 'Popular' });
   });
 
@@ -121,8 +128,36 @@ describe('App navigation', () => {
     expect(screen.getByRole('heading', { name: 'Artists' })).toBeTruthy();
     fireEvent.click(row('Song 3'));
     expect(sent('play').at(-1)?.args).toMatchObject({ index: 2 });
+    fireEvent.contextMenu(row('Song 1'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add to queue' }));
+    await screen.findByText('Added to queue');
+    fireEvent.click(screen.getByRole('button', { name: 'Play Band' }));
+    await waitFor(() => expect(sent('play').length).toBe(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Record' }));
+    await waitFor(() => expect(sent('play').length).toBe(3));
     fireEvent.keyDown(field, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByText('Song 1')).toBeNull());
+    await waitFor(() => expect(document.getElementById('content')!.textContent).not.toContain('Song 1'));
+  });
+
+  it('opens an artist and an album from the search results', async () => {
+    await start();
+
+    const card = (title: string) =>
+      screen
+        .getAllByText(title)
+        .find((e) => e.closest('.card'))!
+        .closest('button')!;
+
+    for (const [title, shown] of [
+      ['Band', 'Popular'],
+      ['Record', '2001 · 3 tracks · 10 min'],
+    ] as const) {
+      fireEvent.click(nav('Search'));
+      fireEvent.input(await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' }), { target: { value: 'band' } });
+      await screen.findByText('Song 1', {}, { timeout: 2000 });
+      fireEvent.click(card(title));
+      await screen.findByText(shown);
+    }
   });
 
   it('shows a load error with a retry, and an empty smart playlist', async () => {

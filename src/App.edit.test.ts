@@ -1,9 +1,10 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nav, row, start } from './test/app';
 import { plexCalls, sent, serve, state, tracks } from './test/plex';
 
 beforeEach(() => serve());
+afterEach(() => vi.unstubAllEnvs());
 
 const openMix = async () => {
   await start();
@@ -122,9 +123,11 @@ describe('App editing', () => {
   });
 
   it('edits settings: shows the format toggle, audio details and saves', async () => {
+    vi.stubEnv('VITE_BUILD', 'abc1234 · 2026-12-08');
     await start();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await screen.findByRole('heading', { name: 'Audio' });
+    expect(screen.getByText('Build abc1234 · 2026-12-08')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show audio format' }));
     expect(localStorage.getItem('fmt')).toBe('0');
     fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'dark' } });
