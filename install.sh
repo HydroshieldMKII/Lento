@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installer for Lento, a simple and fast music player for Linux and macOS.
-# Asks how to install: the Flatpak or a build from source on Linux, the unsigned app or a build from source on macOS.
+# Installs the Flatpak on Linux and the unsigned app on macOS. With --build, builds from source instead.
 # Source: https://github.com/HydroshieldMKII/Lento/blob/main/install.sh
 set -eu
 
@@ -43,15 +43,6 @@ install_missing() {
       echo "Run it yourself, then run this script again."
       exit 1
       ;;
-  esac
-}
-
-choose() {
-  printf 'Install the prebuilt app, or build it from source? [P/b] '
-  { read -r answer </dev/tty; } 2>/dev/null || { answer='' && echo; }
-  case $answer in
-    b | B) mode=source ;;
-    *) mode=prebuilt ;;
   esac
 }
 
@@ -171,7 +162,15 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 mkdir -p "$CACHE"
-choose
+
+case ${1:-} in
+  '') mode=prebuilt ;;
+  --build) mode=source ;;
+  *)
+    echo "Usage: install.sh [--build]"
+    exit 1
+    ;;
+esac
 
 case $(uname -s) in
   Linux) linux ;;

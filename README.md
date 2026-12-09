@@ -17,18 +17,13 @@ Browse your playlists, artists and albums, search the whole library, and queue u
 
 ## Install
 
-Linux and macOS:
+Linux (Flatpak) and macOS (unsigned app):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh
 ```
 
-The script asks how to install: the Flatpak or a build from source on Linux, the app or a build from source on macOS. It offers to install the tools the chosen way needs.
-
-Or download from [Releases](https://github.com/HydroshieldMKII/Lento/releases):
-
-- Linux: `lento.flatpak`, then `flatpak install --user lento.flatpak`.
-- macOS: `Lento.dmg`. The app is not signed, so the first time open it with right-click → Open.
+To build from source instead, add `-s -- --build` at the end.
 
 ## Keyboard
 
