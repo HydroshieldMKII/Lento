@@ -130,8 +130,8 @@ macos() {
     install_missing brew
     mkdir -p "$CACHE/mnt"
 
-    if curl -fL --proto '=https' -o "$CACHE/Lento.dmg" "$REPO/releases/latest/download/Lento.dmg" &&
-      hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento.dmg" &&
+    if curl -fL --proto '=https' -o "$CACHE/Lento-unsigned.dmg" "$REPO/releases/latest/download/Lento-unsigned.dmg" &&
+      hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento-unsigned.dmg" &&
       rm -rf "$dest/Lento.app" &&
       cp -R "$CACHE/mnt/Lento.app" "$dest/"; then
       hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true

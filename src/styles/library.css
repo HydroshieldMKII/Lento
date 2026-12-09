@@ -387,12 +387,22 @@ li[aria-current='true'] .eq {
   opacity: 0.5;
 }
 
-.tracks li.drop-before .row {
-  box-shadow: inset 0 2px 0 var(--accent);
+.tracks li.drop-before::before,
+.tracks li.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 48px;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+  pointer-events: none;
 }
-
-.tracks li.drop-after .row {
-  box-shadow: inset 0 -2px 0 var(--accent);
+.tracks li.drop-before::before {
+  top: 0;
+}
+.tracks li.drop-after::after {
+  bottom: 0;
 }
 
 .tracks.reordering,

@@ -50,11 +50,11 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run tauri build -- --target universal-apple-darwin --bundles dmg
-      - run: mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Lento.dmg
+      - run: mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Lento-unsigned.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: lento-dmg
-          path: Lento.dmg
+          path: Lento-unsigned.dmg
 
   release:
     needs: [build, macos]
@@ -71,7 +71,7 @@ jobs:
       - run: |
           last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // "v0.0.0"')
           IFS=. read -r major minor patch <<< "${last#v}"
-          gh release create "v$major.$minor.$((patch + 1))" lento.flatpak Lento.dmg --draft --generate-notes --target "$GITHUB_SHA"
+          gh release create "v$major.$minor.$((patch + 1))" lento.flatpak Lento-unsigned.dmg --draft --generate-notes --target "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
