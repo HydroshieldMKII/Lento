@@ -8,12 +8,17 @@ import { AppProvider } from '../../app/provider';
 import { SharedContext } from '../../app/context';
 import NowPlaying from './NowPlaying';
 
+const flags = vi.hoisted(() => ({ still: false }));
+
+vi.mock('../../ui', async (orig) => ({ ...(await orig<typeof import('../../ui')>()), reduced: () => flags.still }));
+
 const cfg = { url: 'http://plex', token: 't' };
 const shared = { served: cfg, cfg };
 const images: { decoded: () => void }[] = [];
 const ink = new Map<HTMLCanvasElement, boolean>();
 
 beforeEach(() => {
+  flags.still = false;
   serve();
   images.length = 0;
   ink.clear();
@@ -84,5 +89,50 @@ describe('NowPlaying backdrop', () => {
     expect(ink.get(backdrop)).toBe(true);
     await act(async () => images[1]!.decoded());
     expect(ink.get(backdrop)).toBe(true);
+  });
+
+  describe('cross-fade', () => {
+    const fades = (spy: { mock: { contexts: unknown[]; calls: unknown[][] } }, container: HTMLElement) =>
+      spy.mock.calls.filter((_, i) => spy.mock.contexts[i] === container.querySelector('.np-over'));
+
+    const change = async (first: ReturnType<typeof track>, next: ReturnType<typeof track>) => {
+      const spy = vi.spyOn(Element.prototype, 'animate');
+      const view = render(ui(first));
+
+      await act(async () => images[0]!.decoded());
+      view.rerender(ui(next));
+      await act(async () => images[1]?.decoded());
+
+      return { spy, container: view.container };
+    };
+
+    it('fades the old cover out over the new one', async () => {
+      const { spy, container } = await change(track('1'), track('2', { parentThumb: '/other' }));
+      const calls = fades(spy, container);
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]![1]).toMatchObject({ duration: 300 });
+    });
+
+    it('does not fade on first open', async () => {
+      const spy = vi.spyOn(Element.prototype, 'animate');
+      const { container } = render(ui(track('1')));
+
+      await act(async () => images[0]!.decoded());
+      expect(fades(spy, container)).toHaveLength(0);
+    });
+
+    it('does not fade when the next track has no cover', async () => {
+      const { spy, container } = await change(track('1'), track('2', { parentThumb: undefined }));
+
+      expect(fades(spy, container)).toHaveLength(0);
+    });
+
+    it('does not fade under reduced motion', async () => {
+      flags.still = true;
+      const { spy, container } = await change(track('1'), track('2', { parentThumb: '/other' }));
+
+      expect(fades(spy, container)).toHaveLength(0);
+    });
   });
 });

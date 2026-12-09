@@ -3,6 +3,7 @@ import { readPref, writePref, type Panel } from '../../prefs';
 import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
 import { useBodyClass } from '../../hooks/useBodyClass';
+import { reduced } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import TrackList from '../library/TrackList';
@@ -42,6 +43,7 @@ function paint(backdrop: HTMLCanvasElement, soft: HTMLCanvasElement | null) {
 function useBackdrop(art: string | undefined) {
   const { served } = useShared();
   const ref = useRef<HTMLCanvasElement>(null);
+  const over = useRef<HTMLCanvasElement>(null);
   const soft = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -53,8 +55,17 @@ function useBackdrop(art: string | undefined) {
 
     const show = (next: HTMLCanvasElement | null) => {
       if (stale) return;
+      const fade = soft.current && next && !reduced() ? over.current : null;
+
+      if (fade) {
+        fade.width = backdrop.width;
+        fade.height = backdrop.height;
+        fade.getContext('2d')?.drawImage(backdrop, 0, 0);
+      }
+
       soft.current = next;
       repaint();
+      fade?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease' });
     };
 
     addEventListener('resize', repaint);
@@ -78,7 +89,7 @@ function useBackdrop(art: string | undefined) {
     };
   }, [served, art]);
 
-  return ref;
+  return { backdrop: ref, over };
 }
 
 export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, closing, position, onseek, format, still }: Props) {
@@ -90,7 +101,7 @@ export default function NowPlaying({ track, queue, current, onjump, onclose, onm
   };
 
   const art = trackArt(track);
-  const backdrop = useBackdrop(art);
+  const { backdrop, over } = useBackdrop(art);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -103,6 +114,7 @@ export default function NowPlaying({ track, queue, current, onjump, onclose, onm
     <>
       <div className={['np-bg', still && 'still', closing && 'closing'].filter(Boolean).join(' ')} aria-hidden="true">
         <canvas ref={backdrop}></canvas>
+        <canvas className="np-over" ref={over}></canvas>
       </div>
       <button type="button" className="icon-btn np-close" aria-label="Close now playing" ref={closeRef} inert={closing} onClick={onclose}>
         <Icon name="close" />

@@ -23,6 +23,9 @@ body.np-open footer {
   width: 100%;
   height: 100%;
 }
+.np-bg canvas.np-over {
+  opacity: 0;
+}
 .hero-bg .art img {
   filter: blur(6px) saturate(1.4);
 }
