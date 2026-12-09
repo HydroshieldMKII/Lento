@@ -48,7 +48,7 @@ describe('SignIn', () => {
   it('waits for the browser and shows the address', async () => {
     await begin();
 
-    expect(screen.getByRole('status').textContent).toBe('Finish signing in in your browser. Waiting…');
+    expect(screen.getByRole('status').textContent).toBe('Waiting for you to sign in in your browser…');
     expect(screen.getByText('https://app.plex.tv/auth#ab')).toBeTruthy();
   });
 
@@ -119,7 +119,7 @@ describe('SignIn', () => {
     vi.mocked(invoke).mockRejectedValueOnce('offline');
     await wait(2000);
 
-    expect(screen.getByRole('status').textContent).toBe('Finish signing in in your browser. Waiting…');
+    expect(screen.getByRole('status').textContent).toBe('Waiting for you to sign in in your browser…');
     await wait(2000);
 
     expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
@@ -130,7 +130,7 @@ describe('SignIn', () => {
     vi.mocked(invoke).mockRejectedValue('offline');
     await wait(5 * 60 * 1000 + 2000);
 
-    expect(screen.getByRole('alert').textContent).toBe('offline');
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in failed: offline');
   });
 
   it('stops trying addresses on cancel while connecting', async () => {
@@ -152,6 +152,6 @@ describe('SignIn', () => {
     vi.mocked(invoke).mockRejectedValueOnce('no network');
     await begin();
 
-    expect(screen.getByRole('alert').textContent).toBe('no network');
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in failed: no network');
   });
 });

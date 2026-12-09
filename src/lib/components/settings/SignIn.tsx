@@ -44,7 +44,7 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
   function poll(pin: Pin, run: number, until: number, failed = '') {
     timer.current = setTimeout(async () => {
       if (now() >= until) {
-        setPhase({ at: 'error', text: failed || 'Sign-in timed out' });
+        setPhase({ at: 'error', text: failed ? `Sign-in failed: ${failed}` : 'Sign-in timed out' });
 
         return;
       }
@@ -72,7 +72,7 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
       setPhase({ at: 'waiting', pin });
       poll(pin, run, now() + GIVE_UP);
     } catch (error) {
-      if (run === live.current) setPhase({ at: 'error', text: String(error) });
+      if (run === live.current) setPhase({ at: 'error', text: `Sign-in failed: ${String(error)}` });
     }
   }
 
@@ -81,57 +81,50 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
     setPhase({ at: 'idle' });
   };
 
-  if (phase.at === 'waiting') {
-    return (
-      <>
-        <p className="help" role="status">
-          Finish signing in in your browser. Waiting…
-        </p>
-        <p className="help">If your browser did not open, go to:</p>
-        <p className="help">{phase.pin.url}</p>
-        <button type="button" className="btn" onClick={cancel}>
-          Cancel
-        </button>
-      </>
-    );
-  }
-
-  if (phase.at === 'choosing') {
-    return (
-      <>
-        <p className="help">Choose a server</p>
-        {phase.servers.map((s, i) => (
-          <button key={i} type="button" className="btn" onClick={() => void connect(s)}>
-            {s.name}
-          </button>
-        ))}
-      </>
-    );
-  }
-
-  if (phase.at === 'connecting') {
-    return (
-      <>
-        <p className="help" role="status">
-          Connecting to {phase.name}…
-        </p>
-        <button type="button" className="btn" onClick={cancel}>
-          Cancel
-        </button>
-      </>
-    );
-  }
+  const busy = phase.at !== 'idle' && phase.at !== 'error';
 
   return (
-    <>
+    <div className="signin">
       {phase.at === 'error' && (
         <p className="form-error" role="alert">
           {phase.text}
         </p>
       )}
-      <button type="button" className="btn filled" onClick={() => void start()}>
-        Sign in with Plex
-      </button>
-    </>
+      {phase.at === 'waiting' && (
+        <>
+          <p className="busy" role="status">
+            Waiting for you to sign in in your browser…
+          </p>
+          <p className="help">Browser did not open? Open this link yourself:</p>
+          <p className="signin-url">{phase.pin.url}</p>
+        </>
+      )}
+      {phase.at === 'choosing' && (
+        <>
+          <p>Choose a server</p>
+          <div className="signin-servers">
+            {phase.servers.map((s, i) => (
+              <button key={i} type="button" className="btn outline" onClick={() => void connect(s)}>
+                {s.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {phase.at === 'connecting' && (
+        <p className="busy" role="status">
+          Connecting to {phase.name}…
+        </p>
+      )}
+      {busy ? (
+        <button type="button" className="btn outline" onClick={cancel}>
+          Cancel
+        </button>
+      ) : (
+        <button type="button" className="btn filled" onClick={() => void start()}>
+          Sign in with Plex
+        </button>
+      )}
+    </div>
   );
 }
