@@ -61,14 +61,10 @@ lib() {
 }
 
 fetch() {
-  for name in "$@"; do
-    if curl -fL --proto '=https' -o "$CACHE/$1" "$REPO/releases/latest/download/$name"; then
-      return
-    fi
-  done
-
-  echo "$1 is missing from the latest release. Run this script again with --build to build from source."
-  exit 1
+  if ! curl -fL --proto '=https' -o "$CACHE/$1" "$REPO/releases/latest/download/$1"; then
+    echo "$1 is missing from the latest release. Run this script again with --build to build from source."
+    exit 1
+  fi
 }
 
 linux() {
@@ -119,7 +115,7 @@ linux() {
   need flatpak flatpak
   need curl curl
   install_missing dnf apt-get pacman zypper
-  fetch Lento.flatpak lento.flatpak
+  fetch Lento.flatpak
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
   if flatpak install --user -y "$CACHE/Lento.flatpak"; then
