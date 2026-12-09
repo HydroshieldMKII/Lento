@@ -78,6 +78,8 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
         .invoke_handler(tauri::generate_handler![
             plex::proxy::plex,
             plex::art::set_server,
+            plex::signin::signin_start,
+            plex::signin::signin_check,
             play,
             queue,
             repeat,

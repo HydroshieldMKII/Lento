@@ -1,5 +1,6 @@
 pub mod art;
 pub mod proxy;
+pub mod signin;
 
 use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
@@ -37,15 +38,15 @@ pub fn load_client_id(dir: &Path) -> String {
 }
 
 fn request(method: reqwest::Method, url: &str, token: &str) -> reqwest::RequestBuilder {
-    CLIENT
+    let req = CLIENT
         .request(method, url)
-        .header("X-Plex-Token", token)
         .header("X-Plex-Product", "Lento")
         .header("X-Plex-Client-Identifier", client_id())
         .header("X-Plex-Session-Identifier", client_id())
         .header("X-Plex-Device-Name", "Lento")
         .header("X-Plex-Platform", std::env::consts::OS)
-        .header("X-Plex-Version", env!("CARGO_PKG_VERSION"))
+        .header("X-Plex-Version", env!("CARGO_PKG_VERSION"));
+    if token.is_empty() { req } else { req.header("X-Plex-Token", token) }
 }
 
 fn client_id() -> &'static str {

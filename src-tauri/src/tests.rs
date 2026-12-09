@@ -68,3 +68,10 @@ fn the_page_tells_the_media_center_with_the_argument_names_it_sends() {
     call(&w, "media_state", json!({ "state": "playing", "position": 1.0 })).unwrap();
     assert!(call(&w, "media_track", json!({ "title": "t" })).is_err(), "a missing argument is refused");
 }
+
+#[test]
+fn the_page_checks_a_sign_in_with_the_argument_names_it_sends() {
+    let w = app();
+    assert_eq!(call(&w, "signin_check", json!({ "id": 42, "code": "a/b" })), Err(json!("not a sign-in code")));
+    assert!(call(&w, "signin_check", json!({ "code": "abc" })).is_err(), "a missing argument is refused");
+}
