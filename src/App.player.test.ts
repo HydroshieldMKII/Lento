@@ -1,6 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAppStore } from './lib/app/store';
 import { mount, player, row, start } from './test/app';
 import { sent, serve, state } from './test/plex';
 
@@ -46,12 +47,41 @@ describe('App player', () => {
     fireEvent.click(bar().getByRole('button', { name: 'Mute' }));
     await waitFor(() => expect(sent('volume').at(-1)?.args).toEqual({ volume: 0 }));
     fireEvent.input(bar().getByRole('slider', { name: 'Volume' }), { target: { value: '40' } });
-    await waitFor(() => expect(sent('volume').at(-1)?.args).toEqual({ volume: 0.4 }));
+    await waitFor(() => expect((sent('volume').at(-1)?.args as { volume: number }).volume).toBeCloseTo(0.16));
     const seek = bar().getByRole('slider', { name: 'Seek' });
 
     fireEvent.input(seek, { target: { value: '30' } });
     fireEvent.change(seek, { target: { value: '30' } });
     expect(sent('play').at(-1)?.args).toMatchObject({ at: 30 });
+  });
+
+  it('changes volume and mute from the keyboard', async () => {
+    await playing();
+    const lastVolume = () => (sent('volume').at(-1)?.args as { volume: number }).volume;
+    const slider = bar().getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+
+    fireEvent.input(slider, { target: { value: '40' } });
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', ctrlKey: true });
+    await waitFor(() => expect(slider.value).toBe('45'));
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', metaKey: true });
+    await waitFor(() => expect(slider.value).toBe('35'));
+    fireEvent.keyDown(document.body, { key: 'm' });
+    await waitFor(() => expect(lastVolume()).toBe(0));
+    fireEvent.keyDown(document.body, { key: 'M' });
+    await waitFor(() => expect(lastVolume()).toBeCloseTo(0.35 ** 2));
+    fireEvent.contextMenu(row('Song 1'));
+    fireEvent.keyDown(screen.getAllByRole('menuitem')[0]!, { key: 'ArrowUp', ctrlKey: true });
+    expect(slider.value).toBe('35');
+    fireEvent.keyDown(document.body, { key: '/' });
+    fireEvent.keyDown(await screen.findByRole('searchbox'), { key: 'm' });
+    expect(lastVolume()).toBeCloseTo(0.35 ** 2);
+    const app = createAppStore(null, player);
+
+    app.getState().setVolume(103);
+    expect(app.getState().volume).toBe(100);
+    app.getState().setVolume(-3);
+    expect(app.getState().volume).toBe(0);
   });
 
   it('seeks once to the final value when a drag ends', async () => {

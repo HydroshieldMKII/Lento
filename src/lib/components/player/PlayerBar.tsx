@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type R
 import { byline, time, trackArt, type Repeat, type Track } from '../../api';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
-import { readPref, writePref } from '../../prefs';
+import { useApp, useAppStore } from '../../app/provider';
 import TrackLink from './TrackLink';
 
 type Props = {
@@ -110,8 +110,9 @@ export default function PlayerBar(props: Props) {
   const { track, hasNext, paused: isPaused, error, format, shuffle, repeat, buffering, queueOpen } = props;
   const { nowRef, queueRef, headingRef, onqueue, onpause, onprev, onnext, onseek, onshuffle, onrepeat, onnow, onartist, onalbum } = props;
 
-  const [volume, setVolume] = useState(() => readPref('volume'));
-  const [muted, setMuted] = useState(false);
+  const volume = useApp((s) => s.volume);
+  const muted = useApp((s) => s.muted);
+  const { setVolume, toggleMute } = useAppStore().getState();
   const [ring, setRing] = useState(false);
 
   const length = track ? Math.floor((track.duration ?? 0) / 1000) : 0;
@@ -141,8 +142,7 @@ export default function PlayerBar(props: Props) {
   }, [buffering]);
 
   useEffect(() => {
-    writePref('volume', volume);
-    invoke('volume', { volume: muted ? 0 : volume / 100 }).catch(() => {});
+    invoke('volume', { volume: muted ? 0 : (volume / 100) ** 2 }).catch(() => {});
   }, [volume, muted]);
 
   return (
@@ -257,8 +257,8 @@ export default function PlayerBar(props: Props) {
           className="icon-btn"
           id="mute"
           aria-label={muted ? 'Unmute' : 'Mute'}
-          title={muted ? 'Unmute' : 'Mute'}
-          onClick={() => setMuted(!muted)}
+          title={muted ? 'Unmute (M)' : 'Mute (M)'}
+          onClick={toggleMute}
         >
           {muted ? <Icon name="muted" /> : <Icon name="volume" />}
         </button>
@@ -270,10 +270,7 @@ export default function PlayerBar(props: Props) {
           value={level}
           aria-label="Volume"
           style={pct(level, 100)}
-          onChange={(e) => {
-            setVolume(Number(e.target.value));
-            setMuted(false);
-          }}
+          onChange={(e) => setVolume(Number(e.target.value))}
         />
       </div>
     </footer>

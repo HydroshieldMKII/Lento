@@ -14,6 +14,8 @@ export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean
     const nav = app.getState();
     const typing = target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
 
+    const mod = e.ctrlKey || e.metaKey;
+
     if (e.key === '/' && nav.cfg && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
       e.preventDefault();
       navigation.go({ search: '' });
@@ -34,11 +36,20 @@ export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean
       return;
     }
 
+    const arrow = mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+
+    if (!typing && !e.altKey && (arrow || (!mod && !e.repeat && e.key.toLowerCase() === 'm'))) {
+      if (arrow) nav.setVolume(nav.volume + (e.key === 'ArrowUp' ? 5 : -5));
+      else nav.toggleMute();
+      e.preventDefault();
+
+      return;
+    }
+
     const player = store.getState();
     const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 
     if (field || !trackOf(player) || e.repeat) return;
-    const mod = e.ctrlKey || e.metaKey;
 
     if (e.code === 'Space' && !(target instanceof HTMLButtonElement && keyFocus.current)) player.setPaused(!player.status.paused);
     else if (e.key === 'ArrowLeft') {

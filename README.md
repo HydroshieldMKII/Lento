@@ -33,6 +33,8 @@ Or download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/L
 | Space | Play / pause |
 | ← / → | Back / forward 10 s |
 | Ctrl+← / Ctrl+→ (⌘ on macOS) | Previous / next track |
+| Ctrl+↑ / Ctrl+↓ (⌘ on macOS) | Volume up / down |
+| M | Mute |
 | / | Open search |
 | Menu key or right click | Track and playlist options |
 | Esc | Close Now playing, the queue or a menu |

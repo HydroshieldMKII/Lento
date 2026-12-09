@@ -29,6 +29,8 @@ export type AppState = {
   notice: string;
   played: Record<string, number>;
   theme: Theme;
+  volume: number;
+  muted: boolean;
   navId: number;
   navKind: 'open' | 'restore' | 'page';
   open: (r: Route) => void;
@@ -42,6 +44,8 @@ export type AppState = {
   toggleQueue: () => void;
   closeQueue: () => void;
   closeMenu: () => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
   search: (query: string) => void;
   filter: (query: string) => void;
   sortBy: (s: Sort) => void;
@@ -104,6 +108,8 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       notice: '',
       played: readPref('played'),
       theme: readPref('theme'),
+      volume: readPref('volume'),
+      muted: false,
       navId: 0,
       navKind: 'open',
 
@@ -167,6 +173,15 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
         set({ played });
         writePref('played', played);
       },
+
+      setVolume: (v) => {
+        const volume = Math.min(100, Math.max(0, v));
+
+        writePref('volume', volume);
+        set({ volume, muted: false });
+      },
+
+      toggleMute: () => set({ muted: !get().muted }),
 
       setTheme: (theme) => {
         set({ theme });
