@@ -30,8 +30,34 @@ jobs:
           cache-key: flatpak-builder-${{ github.sha }}
           artifact-name: lento-flatpak
 
+  macos:
+    needs: [frontend, backend]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run tauri build -- --target universal-apple-darwin --bundles dmg
+      - run: mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Lento.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lento-dmg
+          path: Lento.dmg
+
   release:
-    needs: build
+    needs: [build, macos]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -39,10 +65,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: lento-flatpak
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: lento-dmg
       - run: |
           last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // "v0.0.0"')
           IFS=. read -r major minor patch <<< "${last#v}"
-          gh release create "v$major.$minor.$((patch + 1))" lento.flatpak --draft --generate-notes --target "$GITHUB_SHA"
+          gh release create "v$major.$minor.$((patch + 1))" lento.flatpak Lento.dmg --draft --generate-notes --target "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -31,6 +31,9 @@
       "dmg"
     ],
     "category": "Music",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "icon": [
       "icons/icon.png",
       "icons/icon.icns"

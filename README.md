@@ -23,8 +23,12 @@ Linux and macOS:
 curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh
 ```
 
-Or download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/Lento/releases) and run
-`flatpak install --user lento.flatpak`.
+The script asks whether to install the prebuilt app (the Flatpak on Linux, the app on macOS) or to build it from source, and offers to install the tools that path needs.
+
+Or download from [Releases](https://github.com/HydroshieldMKII/Lento/releases):
+
+- Linux: `lento.flatpak`, then `flatpak install --user lento.flatpak`.
+- macOS: `Lento.dmg`. The app is not signed, so the first time open it with right-click → Open.
 
 ## Keyboard
 

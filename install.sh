@@ -1,5 +1,6 @@
 #!/bin/sh
 # Installer for Lento, a simple and fast music player for Linux and macOS.
+# Asks whether to install the prebuilt app (the Flatpak on Linux, the unsigned app on macOS) or to build from source.
 # Source: https://github.com/HydroshieldMKII/Lento/blob/main/install.sh
 set -eu
 
@@ -45,8 +46,39 @@ install_missing() {
   esac
 }
 
+choose() {
+  printf 'Install the prebuilt app, or build it from source? [P/b] '
+  { read -r answer </dev/tty; } 2>/dev/null || { answer='' && echo; }
+  case $answer in
+    b | B) mode=source ;;
+    *) mode=prebuilt ;;
+  esac
+}
+
+fetch_source() {
+  if [ -d "$CACHE/src/.git" ]; then
+    git -C "$CACHE/src" pull --ff-only
+  else
+    git clone --depth 1 "$REPO" "$CACHE/src"
+  fi
+
+  cd "$CACHE/src"
+}
+
 linux() {
   need flatpak flatpak
+
+  if [ "$mode" = source ]; then
+    need flatpak-builder flatpak-builder
+    need git git
+    install_missing dnf apt-get pacman zypper
+    fetch_source
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak-builder --user --install --install-deps-from=flathub --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml
+    echo "Installed. Start Lento from your applications, or run: flatpak run io.github.hydroshieldmkii.Lento"
+    return
+  fi
+
   need curl curl
   install_missing dnf apt-get pacman zypper
   curl -fL --proto '=https' -o "$CACHE/lento.flatpak" "$REPO/releases/latest/download/lento.flatpak"
@@ -62,6 +94,28 @@ linux() {
 }
 
 macos() {
+  dest=/Applications
+  [ -w "$dest" ] || dest="$HOME/Applications"
+  mkdir -p "$dest"
+
+  if [ "$mode" = prebuilt ]; then
+    need curl curl
+    install_missing brew
+    mkdir -p "$CACHE/mnt"
+
+    if curl -fL --proto '=https' -o "$CACHE/Lento.dmg" "$REPO/releases/latest/download/Lento.dmg" &&
+      hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento.dmg" &&
+      rm -rf "$dest/Lento.app" &&
+      cp -R "$CACHE/mnt/Lento.app" "$dest/"; then
+      hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true
+      echo "Installed $dest/Lento.app"
+      return
+    fi
+
+    hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true
+    echo "No prebuilt app could be installed; building from source."
+  fi
+
   if ! xcode-select -p >/dev/null 2>&1; then
     echo 'Missing: the Xcode command line tools. Run "xcode-select --install", then run this script again.'
     exit 1
@@ -70,19 +124,9 @@ macos() {
   need cargo rust
   need npm node
   install_missing brew
-
-  if [ -d "$CACHE/src/.git" ]; then
-    git -C "$CACHE/src" pull --ff-only
-  else
-    git clone --depth 1 "$REPO" "$CACHE/src"
-  fi
-
-  cd "$CACHE/src"
+  fetch_source
   npm ci
   npm run tauri build -- --bundles app
-  dest=/Applications
-  [ -w "$dest" ] || dest="$HOME/Applications"
-  mkdir -p "$dest"
   cp -R src-tauri/target/release/bundle/macos/Lento.app "$dest/"
   echo "Installed $dest/Lento.app"
 }
@@ -93,6 +137,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 mkdir -p "$CACHE"
+choose
 
 case $(uname -s) in
   Linux) linux ;;
