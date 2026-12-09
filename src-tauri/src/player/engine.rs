@@ -229,10 +229,13 @@ impl Engine {
     pub(super) fn decode(&mut self) {
         let Some(d) = self.dec.as_ref() else { return };
         if d.dl.as_ref().is_none_or(|dl| dl.buf.lock().unwrap().done) {
-            let next = self.following().and_then(|i| self.queue.get(i)).cloned();
-            if let Some(url) = next.as_deref().filter(|_| next != d.prefetched) {
-                self.cache.fetch(url);
-                self.dec.as_mut().unwrap().prefetched = next;
+            let want = self.ahead();
+            let had = want.iter().zip(&d.prefetched).take_while(|(a, b)| a == b).count();
+            if had < want.len() && (had == 0 || self.cache.roomy(&want[had - 1])) {
+                self.cache.fetch(&want[had]);
+                let d = self.dec.as_mut().unwrap();
+                d.prefetched.truncate(had);
+                d.prefetched.push(want[had].clone());
             }
         }
         let Some(d) = self.dec.as_mut() else { return };

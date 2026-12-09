@@ -95,12 +95,29 @@ fn a_crash_while_decoding_is_reported_and_the_engine_lives_on() {
 }
 
 #[test]
+fn the_next_two_tracks_are_fetched_ahead_one_after_the_other() {
+    let files = serve_files(vec![wav(100, 16, 2, &[0; 40]); 4]);
+    let mut e = engine(&files.iter().map(String::as_str).collect::<Vec<_>>(), 0);
+    e.dec = Some(open_decoder(Box::new(Cursor::new(wav(100, 16, 2, &vec![0; 40_000]))), 0.0).unwrap());
+    e.decode();
+    assert_eq!(e.dec.as_ref().unwrap().prefetched, files[1..2]);
+    e.decode();
+    assert_eq!(e.cache.0.len(), 1, "the second waits for the first to arrive");
+    let first = e.cache.0[0].1.clone();
+    until("the next track to arrive", || first.buf.lock().unwrap().done);
+    e.decode();
+    e.decode();
+    assert_eq!(e.dec.as_ref().unwrap().prefetched, files[1..3]);
+    assert_eq!(e.cache.0.iter().map(|(u, _)| u.clone()).collect::<Vec<_>>(), files[1..3]);
+}
+
+#[test]
 fn silent_track_does_not_loop() {
     let mut e = engine(&["a"], 0);
     e.sh.repeat.store(2, Relaxed);
     e.sh.end.store(u64::MAX, Relaxed);
     let mut d = open_decoder(Box::new(Cursor::new(wav(44_100, 16, 2, &[]))), 0.0).unwrap();
-    d.prefetched = Some("a".into());
+    d.prefetched = urls(&["a", "a"]);
     e.dec = Some(d);
     e.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100 });
     e.decode();

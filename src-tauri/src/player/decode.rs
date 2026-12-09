@@ -17,7 +17,7 @@ pub(super) struct Dec {
     pub(super) rate: u32,
     pub(super) channels: usize,
     pub(super) dl: Option<Arc<Dl>>,
-    pub(super) prefetched: Option<String>,
+    pub(super) prefetched: Vec<String>,
     skip: u64,
 }
 
@@ -41,7 +41,7 @@ pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, St
         let ahead = to.required_ts.get().saturating_sub(to.actual_ts.get()).max(0) as u128;
         skip = time_base.map_or(ahead, |tb| ahead * u128::from(tb.numer.get()) * u128::from(rate) / u128::from(tb.denom.get())) as u64;
     }
-    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: None, skip })
+    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), skip })
 }
 
 pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {

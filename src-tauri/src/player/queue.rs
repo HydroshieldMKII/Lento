@@ -44,6 +44,16 @@ impl Engine {
         self.after(self.index, self.queue.len())
     }
 
+    pub(super) fn ahead(&self) -> Vec<String> {
+        let mut i = self.index;
+        (0..2)
+            .map_while(|_| {
+                i = self.after(i, self.queue.len())?;
+                self.queue.get(i).cloned()
+            })
+            .collect()
+    }
+
     fn after(&self, i: usize, len: usize) -> Option<usize> {
         match self.sh.repeat.load(Relaxed) {
             _ if len == 0 => None,

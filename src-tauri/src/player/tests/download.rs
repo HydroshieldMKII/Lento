@@ -110,9 +110,9 @@ fn the_download_cache_keeps_to_its_byte_budget() {
     c.0.push(("d".into(), dl(500)));
     c.trim(100);
     assert_eq!(c.0.len(), 1, "the newest stays even when it alone is over budget");
-    for u in ["e", "f", "g", "h"] {
+    for u in ["e", "f", "g", "h", "i", "j"] {
         c.0.push((u.into(), dl(1)));
     }
     c.trim(usize::MAX);
-    assert_eq!(c.0.len(), 3, "never more than three files");
+    assert_eq!(c.0.len(), 5, "never more than five files");
 }

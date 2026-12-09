@@ -82,9 +82,17 @@ impl Cache {
         dl
     }
 
+    fn size(&self) -> usize {
+        self.0.iter().map(|(_, d)| d.buf.lock().unwrap().bytes.len()).sum()
+    }
+
+    // A second track is fetched ahead only with half the budget free, so it cannot push out the one playing.
+    pub(super) fn roomy(&self, after: &str) -> bool {
+        self.0.iter().any(|(u, d)| u == after && d.buf.lock().unwrap().done) && self.size() < CACHE_BYTES / 2
+    }
+
     pub(super) fn trim(&mut self, budget: usize) {
-        let size = |c: &[(String, Arc<Dl>)]| c.iter().map(|(_, d)| d.buf.lock().unwrap().bytes.len()).sum::<usize>();
-        while self.0.len() > 3 || (self.0.len() > 1 && size(&self.0) > budget) {
+        while self.0.len() > 5 || (self.0.len() > 1 && self.size() > budget) {
             self.0.remove(0);
         }
     }
