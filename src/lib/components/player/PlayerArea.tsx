@@ -4,11 +4,14 @@ import type { Navigation } from '../../app/nav';
 import { useApp, useAppStore, usePlayer, usePlayerStore } from '../../app/provider';
 import type { AppStore } from '../../app/store';
 import { useBodyClass } from '../../hooks/useBodyClass';
+import { useLinger } from '../../hooks/useLinger';
 import { hasNext, queueOf, trackOf } from '../../player/player';
-import { returnFocus } from '../../ui';
+import { reduced, returnFocus } from '../../ui';
 import NowPlaying from './NowPlaying';
 import PlayerBar from './PlayerBar';
 import Queue from './Queue';
+
+const LEAVE = reduced() ? 0 : 200;
 
 function useTrackEffects(app: AppStore) {
   const hasTrack = usePlayer((state) => trackOf(state) != null);
@@ -47,6 +50,8 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
   const ready = track != null && current != null;
   const nowShown = nowOpen && ready;
   const queueShown = queueOpen && !nowOpen && ready;
+  const nowKept = useLinger(nowShown, LEAVE);
+  const queueKept = useLinger(queueShown, LEAVE);
 
   useTrackEffects(app);
 
@@ -65,8 +70,9 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
 
   return (
     <>
-      {queueShown && (
+      {queueKept && ready && (
         <Queue
+          closing={!queueShown}
           track={track}
           queue={queue}
           current={current}
@@ -77,8 +83,9 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
           onalbum={actions.toAlbum}
         />
       )}
-      {nowShown && (
+      {nowKept && ready && (
         <NowPlaying
+          closing={!nowShown}
           track={track}
           queue={queue}
           current={current}

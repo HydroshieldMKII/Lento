@@ -100,6 +100,9 @@ export default function Shell() {
   const menu = useApp((state) => state.menu);
   const ask = useApp((state) => state.ask);
   const notice = useApp((state) => state.notice);
+  const [toast, setToast] = useState('');
+
+  if (notice && notice !== toast) setToast(notice);
 
   useMountEffects(app, main, heading, setScrolled);
   usePlayerSync();
@@ -109,6 +112,11 @@ export default function Shell() {
   useEffect(() => writePref('fmt', showFormat), [showFormat]);
 
   const result = library.result;
+
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, [result]);
+
   const shown = useMemo(() => (result?.kind === 'tracks' ? sortTracks(result.items, sort) : []), [result, sort]);
   const openSettings = () => app.getState().showPage('settings');
   const { editor } = actions;
@@ -143,8 +151,8 @@ export default function Shell() {
           ondelete={(playlist) => void editor.remove(playlist)}
         />
       )}
-      <div className={notice ? 'notice shown' : 'notice'} role="status">
-        {notice}
+      <div className={notice ? 'notice shown' : 'notice'} role="status" onTransitionEnd={() => notice || setToast('')}>
+        {toast}
       </div>
     </SharedContext>
   );

@@ -208,6 +208,21 @@ describe('Lyrics', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('No lyrics for this track');
   });
+
+  it('scrolls back to the top when the position returns before the first line', async () => {
+    const client = createQueryClient();
+    const lyrics = (position: number) => createElement(Lyrics, { track: track('1'), position, onseek: () => {} });
+
+    const at = (position: number) =>
+      createElement(AppProvider, null, createElement(QueryClientProvider, { client }, createElement(SharedContext, { value: shared }, lyrics(position))));
+
+    const view = render(at(6));
+    const list = (await screen.findByText('second line')).closest('ol')!;
+
+    list.scrollTop = 300;
+    view.rerender(at(0));
+    await waitFor(() => expect(list.scrollTop).toBe(0), { timeout: 2000 });
+  });
 });
 
 describe('AudioInfo', () => {

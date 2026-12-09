@@ -62,6 +62,7 @@ function SeekBar({ position, length, disabled, onseek }: { position: number; len
         step="1"
         value={shown}
         aria-label="Seek"
+        title="Seek (← →)"
         aria-valuetext={`${time(shown)} of ${time(length)}`}
         disabled={disabled}
         style={pct(shown, length)}
@@ -127,7 +128,7 @@ export default function PlayerBar(props: Props) {
     <footer aria-label="Player">
       <div className="now">
         <button type="button" className="art-btn" aria-label="Open now playing" title="Now playing" disabled={!track} onClick={onnow}>
-          <Art id="player-art" path={track ? trackArt(track) : undefined} px={104} fade={200} />
+          <Art id="player-art" path={track ? trackArt(track) : undefined} px={104} fade={300} />
         </button>
         <div className="meta">
           <span className="t" id="title" title={title}>

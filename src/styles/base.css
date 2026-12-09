@@ -13,6 +13,11 @@
   --danger: #b42318;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 16px rgb(0 0 0 / 0.06);
   --wide: 1680px;
+  --quick: 0.12s;
+  --medium: 0.2s;
+  --slow: 0.3s;
+  --follow: 0.6s;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -113,6 +118,8 @@ aside {
   padding: 18px 12px 14px;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
+  -webkit-user-select: none;
+  user-select: none;
 }
 .brand {
   display: flex;
@@ -146,8 +153,8 @@ nav {
   color: var(--muted);
   text-align: left;
   transition:
-    background 0.12s,
-    color 0.12s;
+    background var(--quick),
+    color var(--quick);
 }
 .nav:hover {
   background: var(--hover);
@@ -200,8 +207,8 @@ main {
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity 0.15s,
-    visibility 0.15s;
+    opacity var(--medium),
+    visibility var(--medium);
 }
 .topbar.shown {
   visibility: visible;
@@ -214,7 +221,8 @@ header {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin: 0 0 10px -6px;
+  min-height: 32px;
+  margin: -2px 0 7px -6px;
   padding: 4px 8px 4px 2px;
   border-radius: 6px;
   color: var(--muted);
@@ -310,6 +318,7 @@ header.has-cover h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-height: 34px;
   gap: 8px 16px;
 }
 .header-actions {
@@ -331,7 +340,7 @@ header.has-cover h1 {
   padding: 0 max(16px, calc(50% - var(--wide) / 2 - 16px)) 32px;
 }
 #content > :not(.skeleton) {
-  animation: fade 0.15s ease;
+  animation: fade var(--medium) ease;
 }
 
 .art {

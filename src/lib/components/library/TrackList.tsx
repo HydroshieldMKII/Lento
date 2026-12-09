@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { added, time, trackArt, type Sort, type SortKey, type Track } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
 import { useScrollAnchor } from '../../app/scroll';
-import { reduced } from '../../ui';
+import { glide, reduced } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import { offsetIn, scrollerOf, sizing, spaced, useBox, useKeep } from './virtual';
@@ -97,13 +97,20 @@ function TrackList({
   }, [measured, virtualizer]);
 
   const first = useRef(true);
+  const stop = useRef(() => {});
 
   useEffect(() => {
-    if (!follow) return;
-    const behavior = first.current || still ? 'instant' : 'smooth';
+    const el = list.current;
+
+    if (!follow || !el) return;
+    const top = Math.max(0, at - 1) * H;
+    const jump = first.current || still || Math.abs(top - el.scrollTop) > el.clientHeight;
 
     first.current = false;
-    if (at >= 0) list.current?.scrollTo({ top: Math.max(0, at - 1) * H, behavior });
+    stop.current();
+    if (at < 0) return;
+    if (jump) el.scrollTo({ top, behavior: 'instant' });
+    else stop.current = glide(el, top);
   }, [follow, currentKey, at, list]);
 
   function menuAt(e: MouseEvent, i: number) {
@@ -166,7 +173,7 @@ function TrackList({
           {column('duration', 'Duration', 'dur')}
         </div>
       )}
-      <ol className="tracks" ref={ref}>
+      <ol className="tracks" ref={ref} onWheel={() => stop.current()}>
         {rows.map((row, k) => {
           const i = row.index;
           const t = tracks[i];

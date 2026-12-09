@@ -54,7 +54,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 28px;
+  height: 32px;
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
@@ -168,7 +168,7 @@ li[aria-current='true'] .row .hover-play {
   gap: 2px;
   height: 14px;
   opacity: calc(0.45 + 0.55 * var(--amp));
-  transition: --amp 0.3s ease-out;
+  transition: --amp var(--slow) var(--ease);
 }
 .eq i {
   width: 3px;
@@ -242,7 +242,7 @@ li[aria-current='true'] .eq {
   margin-bottom: 10px;
   border-radius: 10px;
   box-shadow: 0 0 0 1px var(--line);
-  transition: transform 0.16s ease;
+  transition: transform var(--quick) var(--ease);
 }
 .card.round .art {
   border-radius: 50%;
@@ -285,8 +285,8 @@ li[aria-current='true'] .eq {
   box-shadow: var(--shadow);
   opacity: 0;
   transition:
-    opacity 0.16s,
-    transform 0.16s;
+    opacity var(--quick),
+    transform var(--quick) var(--ease);
 }
 .card-more {
   position: absolute;
@@ -296,7 +296,7 @@ li[aria-current='true'] .eq {
   color: var(--text);
   box-shadow: var(--shadow);
   opacity: 0;
-  transition: opacity 0.16s;
+  transition: opacity var(--quick);
 }
 .grid li:hover :is(.card-play, .card-more),
 .keys .grid li:focus-within :is(.card-play, .card-more),
@@ -309,6 +309,9 @@ li[aria-current='true'] .eq {
 
 .tracks.skeleton {
   padding-top: 41px;
+}
+.skeleton {
+  animation: fade var(--medium) 0.15s backwards;
 }
 .skel {
   display: block;
@@ -340,6 +343,9 @@ li[aria-current='true'] .eq {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.state .detail::first-letter {
+  text-transform: uppercase;
+}
 .actions {
   display: flex;
   justify-content: center;
@@ -353,9 +359,9 @@ li[aria-current='true'] .eq {
   font-size: 13px;
   font-weight: 550;
   transition:
-    background 0.12s,
-    filter 0.12s,
-    transform 0.12s;
+    background var(--quick),
+    filter var(--quick),
+    transform var(--quick) var(--ease);
 }
 .btn.filled {
   background: var(--accent);

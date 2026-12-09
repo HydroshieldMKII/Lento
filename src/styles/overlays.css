@@ -9,7 +9,7 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  animation: fade 0.12s ease;
+  animation: fade var(--quick) ease;
 }
 .menu button {
   height: 34px;
@@ -38,8 +38,11 @@
 .dialog::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
+.dialog[open]::backdrop {
+  animation: fade var(--medium) ease;
+}
 .dialog[open] {
-  animation: rise 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: rise var(--medium) var(--ease);
 }
 .dialog h2 {
   margin: 0 0 14px;
@@ -94,8 +97,8 @@
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity 0.15s,
-    visibility 0.15s;
+    opacity var(--medium),
+    visibility var(--medium);
 }
 .notice.shown {
   visibility: visible;

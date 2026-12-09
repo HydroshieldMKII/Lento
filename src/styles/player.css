@@ -1,9 +1,9 @@
 footer {
   transition:
-    transform 0.2s ease,
-    background-color 0.2s,
-    border-color 0.2s,
-    grid-template-columns 0.2s ease;
+    transform var(--medium) var(--ease),
+    background-color var(--medium),
+    border-color var(--medium),
+    grid-template-columns var(--medium) var(--ease);
   grid-area: player;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
@@ -57,7 +57,7 @@ footer {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  transition: background 0.12s;
+  transition: background var(--quick);
 }
 .icon-btn:hover:not(:disabled) {
   background: var(--hover);
@@ -102,8 +102,8 @@ footer {
   background: var(--accent);
   color: var(--on-accent);
   transition:
-    filter 0.12s,
-    transform 0.12s;
+    filter var(--quick),
+    transform var(--quick) var(--ease);
   position: relative;
 }
 #toggle:disabled {
@@ -195,7 +195,7 @@ input[type='range'] {
   --fill: var(--text);
   flex: 1;
   min-width: 0;
-  height: 16px;
+  height: 24px;
   margin: 0;
   background: none;
   -webkit-appearance: none;
@@ -221,7 +221,7 @@ input[type='range']::-webkit-slider-thumb {
   border-radius: 50%;
   background: var(--text);
   opacity: 0;
-  transition: opacity 0.12s;
+  transition: opacity var(--quick);
   -webkit-appearance: none;
   appearance: none;
 }
@@ -254,6 +254,10 @@ input[type='range']:hover::-webkit-slider-thumb,
   background: var(--bg);
   color: var(--text);
   font: inherit;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 .filter {
   width: min(100%, 280px);

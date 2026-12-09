@@ -126,7 +126,9 @@ export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu,
                       <span className="t" title={c.title}>
                         {c.title}
                       </span>
-                      <span className="a">{c.sub}</span>
+                      <span className="a" title={c.sub}>
+                        {c.sub}
+                      </span>
                     </button>
                     {onmenu && (
                       <button

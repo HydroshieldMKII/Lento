@@ -72,7 +72,11 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
     );
   }
 
-  if (loading) return <Skeleton cards={'view' in route && route.view !== 'recent' && route.view !== 'history'} />;
+  if (loading) {
+    const view = 'view' in route ? route.view : null;
+
+    return <Skeleton cards={view != null && view !== 'recent' && view !== 'history'} round={view === 'artists'} />;
+  }
 
   if (error) {
     return (

@@ -76,7 +76,7 @@ function useBackdrop(art: string | undefined) {
   return ref;
 }
 
-export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, position, onseek, format, still }: Props) {
+export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, closing, position, onseek, format, still }: Props) {
   const [panel, setPanel] = useState<Panel>(() => readPref('np-panel'));
 
   const pick = (p: Panel) => {
@@ -96,13 +96,13 @@ export default function NowPlaying({ track, queue, current, onjump, onclose, onm
 
   return (
     <>
-      <div className={still ? 'np-bg still' : 'np-bg'} aria-hidden="true">
+      <div className={['np-bg', still && 'still', closing && 'closing'].filter(Boolean).join(' ')} aria-hidden="true">
         <canvas ref={backdrop}></canvas>
       </div>
-      <button type="button" className="icon-btn np-close" aria-label="Close now playing" ref={closeRef} onClick={onclose}>
+      <button type="button" className="icon-btn np-close" aria-label="Close now playing" ref={closeRef} inert={closing} onClick={onclose}>
         <Icon name="close" />
       </button>
-      <section className="np" aria-label="Now playing">
+      <section className="np" aria-label="Now playing" inert={closing}>
         <div className="np-now">
           <Art path={art} px={640} fade={300} />
           <h2>{track.title ?? ''}</h2>

@@ -12,15 +12,16 @@ export type QueueProps = {
   onmenu: (i: number, x: number, y: number) => void;
   onartist?: (t: Track) => void;
   onalbum?: (t: Track) => void;
+  closing?: boolean;
 };
 
-export default function Queue({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum }: QueueProps) {
+export default function Queue({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, closing }: QueueProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => closeRef.current?.focus(), []);
 
   return (
-    <aside className="queue-panel" aria-label="Queue">
+    <aside className={closing ? 'queue-panel closing' : 'queue-panel'} aria-label="Queue" inert={closing}>
       <div className="queue-head">
         <h2>Queue</h2>
         <button type="button" className="icon-btn" aria-label="Close queue" ref={closeRef} onClick={onclose}>

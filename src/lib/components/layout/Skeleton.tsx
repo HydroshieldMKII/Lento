@@ -1,12 +1,12 @@
 const rows = Array.from({ length: 8 }, (_, i) => i);
 
-export default function Skeleton({ cards }: { cards: boolean }) {
+export default function Skeleton({ cards, round = false }: { cards: boolean; round?: boolean }) {
   if (cards) {
     return (
       <ul className="grid skeleton" aria-hidden="true">
         {rows.map((i) => (
           <li key={i}>
-            <div className="card">
+            <div className={round ? 'card round' : 'card'}>
               <span className="art skel"></span>
               <span className="skel bar" style={{ width: '70%' }}></span>
               <span className="skel bar" style={{ width: '35%' }}></span>

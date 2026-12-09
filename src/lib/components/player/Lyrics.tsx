@@ -2,7 +2,7 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { loadLyrics, type Lyrics as Text, type Track } from '../../api';
 import { useShared } from '../../app/context';
-import { reduced } from '../../ui';
+import { glide, reduced } from '../../ui';
 
 type Props = { track: Track; position: number; onseek: (at: number) => void };
 
@@ -35,11 +35,11 @@ export default function Lyrics({ track, position, onseek }: Props) {
   const listRef = useRef<HTMLOListElement>(null);
   const pausedUntil = useRef(0);
   const browsing = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const glide = useRef(0);
+  const stop = useRef(() => {});
   const placed = useRef(false);
 
   const hold = () => {
-    cancelAnimationFrame(glide.current);
+    stop.current();
     pausedUntil.current = Date.now() + 4000;
     listRef.current?.classList.add('browsing');
     clearTimeout(browsing.current);
@@ -56,7 +56,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
   useEffect(
     () => () => {
       clearTimeout(browsing.current);
-      cancelAnimationFrame(glide.current);
+      stop.current();
     },
     [],
   );
@@ -65,11 +65,11 @@ export default function Lyrics({ track, position, onseek }: Props) {
     const list = listRef.current;
     const el = list?.querySelectorAll<HTMLElement>('li')[now];
 
-    if (!list || !el || Date.now() < pausedUntil.current) return;
-    const to = Math.max(0, el.offsetTop - list.clientHeight * 0.28);
+    if (!list || Date.now() < pausedUntil.current) return;
+    const to = el ? Math.max(0, el.offsetTop - list.clientHeight * 0.28) : 0;
     const from = list.scrollTop;
 
-    cancelAnimationFrame(glide.current);
+    stop.current();
 
     if (still || !placed.current || Math.abs(to - from) < 1) {
       list.scrollTop = to;
@@ -78,16 +78,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
       return;
     }
 
-    const t0 = performance.now();
-
-    const step = (t: number) => {
-      const k = Math.min(1, (t - t0) / 600);
-
-      list.scrollTop = from + (to - from) * (1 - (1 - k) ** 3);
-      if (k < 1) glide.current = requestAnimationFrame(step);
-    };
-
-    glide.current = requestAnimationFrame(step);
+    stop.current = glide(list, to);
   }, [now]);
 
   if (lyrics) {

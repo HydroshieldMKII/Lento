@@ -100,6 +100,7 @@ describe('App player', () => {
     expect(sent('play').at(-1)?.args).toMatchObject({ at: 5 });
     fireEvent.click(within(np).getByRole('button', { name: 'Queue' }));
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.querySelector('.np-bg')?.classList.contains('closing')).toBe(true);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
   });
 
@@ -110,7 +111,7 @@ describe('App player', () => {
 
     fireEvent.click(within(np).getByRole('button', { name: 'Record' }));
     await screen.findByText('2001 · 3 tracks · 10 min');
-    expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
     fireEvent.mouseUp(window, { button: 3 });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix');
     expect(screen.getByRole('region', { name: 'Now playing' })).toBeTruthy();

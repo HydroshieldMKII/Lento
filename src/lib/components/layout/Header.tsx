@@ -38,13 +38,13 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
   const pl = playlistOf(route);
   const library = page === 'library';
   const items = result?.items ?? [];
-  const count = library && 'view' in route ? items.length : 0;
   const gridKind = result?.kind === 'grid' || result?.kind === 'artists' || result?.kind === 'albums' ? result.kind : null;
   const filterNoun = gridKind === 'grid' ? 'playlists' : (gridKind ?? '');
   const showFilter = library && cfg && !loading && !error && items.length > 0;
   const playAll = result?.kind === 'artist' ? result.items : shown;
   const detail = library && !('view' in route || 'search' in route);
   const isTopView = 'view' in route && ['playlists', 'artists', 'albums'].includes(route.view);
+  const count = library && isTopView ? items.length : 0;
   const before = trail.at(-1)?.title || 'Back';
   const albumArtist = library && result?.kind === 'tracks' ? result.albumArtist : undefined;
 
@@ -69,7 +69,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
     <header className={headerClass || undefined}>
       {coverPath && (
         <div className="hero-bg" aria-hidden="true">
-          <Art path={coverPath} px={cardPx()} fade={400} />
+          <Art path={coverPath} px={cardPx()} fade={300} />
         </div>
       )}
       {library && trail.length > 0 && (
@@ -129,7 +129,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
                 </>
               )
             )}
-            {library && ((pl && !loading) || playAll.length > 0) && (
+            {library && ((pl && !loading && !error) || playAll.length > 0) && (
               <div className="header-actions">
                 {playAll.length > 0 && (
                   <>
@@ -148,7 +148,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
                     </button>
                   </>
                 )}
-                {pl && (
+                {pl && !error && (
                   <button
                     type="button"
                     className="icon-btn"
