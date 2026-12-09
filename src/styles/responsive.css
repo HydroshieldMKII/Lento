@@ -251,6 +251,17 @@ header.round .head-main > .art {
 .signin p {
   margin: 0;
 }
+.signin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 34px;
+}
+.signin-head .btn {
+  flex: none;
+}
 .signin .busy::before {
   content: '';
   display: inline-block;

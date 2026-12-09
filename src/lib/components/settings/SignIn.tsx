@@ -81,49 +81,49 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
     setPhase({ at: 'idle' });
   };
 
-  const busy = phase.at !== 'idle' && phase.at !== 'error';
+  if (phase.at === 'idle' || phase.at === 'error') {
+    return (
+      <div className="signin">
+        {phase.at === 'error' && (
+          <p className="form-error" role="alert">
+            {phase.text}
+          </p>
+        )}
+        <button type="button" className="btn filled" onClick={() => void start()}>
+          Sign in with Plex
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="signin">
-      {phase.at === 'error' && (
-        <p className="form-error" role="alert">
-          {phase.text}
-        </p>
-      )}
+      <div className="signin-head">
+        {phase.at === 'choosing' ? (
+          <p>Choose a server</p>
+        ) : (
+          <p className="busy" role="status">
+            {phase.at === 'waiting' ? 'Waiting for you to sign in in your browser…' : `Connecting to ${phase.name}…`}
+          </p>
+        )}
+        <button type="button" className="btn outline" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
       {phase.at === 'waiting' && (
         <>
-          <p className="busy" role="status">
-            Waiting for you to sign in in your browser…
-          </p>
           <p className="help">Browser did not open? Open this link yourself:</p>
           <p className="signin-url">{phase.pin.url}</p>
         </>
       )}
       {phase.at === 'choosing' && (
-        <>
-          <p>Choose a server</p>
-          <div className="signin-servers">
-            {phase.servers.map((s, i) => (
-              <button key={i} type="button" className="btn outline" onClick={() => void connect(s)}>
-                {s.name}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      {phase.at === 'connecting' && (
-        <p className="busy" role="status">
-          Connecting to {phase.name}…
-        </p>
-      )}
-      {busy ? (
-        <button type="button" className="btn outline" onClick={cancel}>
-          Cancel
-        </button>
-      ) : (
-        <button type="button" className="btn filled" onClick={() => void start()}>
-          Sign in with Plex
-        </button>
+        <div className="signin-servers">
+          {phase.servers.map((s, i) => (
+            <button key={i} type="button" className="btn outline" onClick={() => void connect(s)}>
+              {s.name}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
