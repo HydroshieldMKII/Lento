@@ -1,0 +1,128 @@
+import { useEffect, useRef, useState } from 'react';
+import { checkSignIn, startSignIn, type Cfg, type Pin, type Server } from '../../api';
+
+type Phase =
+  { at: 'idle' } | { at: 'waiting'; pin: Pin } | { at: 'choosing'; servers: Server[] } | { at: 'connecting'; name: string } | { at: 'error'; text: string };
+
+const EVERY = 2000;
+const GIVE_UP = 5 * 60 * 1000;
+
+export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string | null> }) {
+  const [phase, setPhase] = useState<Phase>({ at: 'idle' });
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const live = useRef(0);
+
+  const stop = () => {
+    live.current++;
+    clearTimeout(timer.current);
+  };
+
+  useEffect(() => stop, []);
+
+  async function connect(server: Server) {
+    setPhase({ at: 'connecting', name: server.name });
+    let last = '';
+
+    for (const url of server.uris) {
+      last = (await onsave({ url, token: server.token })) ?? '';
+      if (!last) return;
+    }
+
+    setPhase({ at: 'error', text: `Could not reach ${server.name}: ${last}` });
+  }
+
+  function found(servers: Server[]) {
+    if (!servers.length) setPhase({ at: 'error', text: 'No Plex server found on this account' });
+    else if (servers[0] && servers.length === 1) void connect(servers[0]);
+    else setPhase({ at: 'choosing', servers });
+  }
+
+  function poll(pin: Pin, run: number, until: number) {
+    timer.current = setTimeout(async () => {
+      if (Date.now() >= until) {
+        setPhase({ at: 'error', text: 'Sign-in timed out' });
+
+        return;
+      }
+
+      try {
+        const servers = await checkSignIn(pin.id, pin.code);
+
+        if (run !== live.current) return;
+        if (servers) found(servers);
+        else poll(pin, run, until);
+      } catch (error) {
+        if (run === live.current) setPhase({ at: 'error', text: String(error) });
+      }
+    }, EVERY);
+  }
+
+  async function start() {
+    stop();
+    const run = live.current;
+
+    try {
+      const pin = await startSignIn();
+
+      if (run !== live.current) return;
+      setPhase({ at: 'waiting', pin });
+      poll(pin, run, Date.now() + GIVE_UP);
+    } catch (error) {
+      if (run === live.current) setPhase({ at: 'error', text: String(error) });
+    }
+  }
+
+  const cancel = () => {
+    stop();
+    setPhase({ at: 'idle' });
+  };
+
+  if (phase.at === 'waiting') {
+    return (
+      <>
+        <p className="help" role="status">
+          Finish signing in in your browser. Waiting…
+        </p>
+        <p className="help">If your browser did not open, go to:</p>
+        <p className="help">{phase.pin.url}</p>
+        <button type="button" className="btn" onClick={cancel}>
+          Cancel
+        </button>
+      </>
+    );
+  }
+
+  if (phase.at === 'choosing') {
+    return (
+      <>
+        <p className="help">Choose a server</p>
+        {phase.servers.map((s) => (
+          <button key={s.name} type="button" className="btn" onClick={() => void connect(s)}>
+            {s.name}
+          </button>
+        ))}
+      </>
+    );
+  }
+
+  if (phase.at === 'connecting') {
+    return (
+      <p className="help" role="status">
+        Connecting to {phase.name}…
+      </p>
+    );
+  }
+
+  return (
+    <>
+      {phase.at === 'error' && (
+        <p className="form-error" role="alert">
+          {phase.text}
+        </p>
+      )}
+      <button type="button" className="btn filled" onClick={() => void start()}>
+        Sign in with Plex
+      </button>
+    </>
+  );
+}

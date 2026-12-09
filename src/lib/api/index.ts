@@ -8,3 +8,4 @@ export * from './library';
 export * from './search';
 export * from './playlists';
 export * from './lyrics';
+export * from './signin';

@@ -3,6 +3,7 @@ import { COPY, type Cfg } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
 import type { Theme } from '../../prefs';
 import AudioInfo from './AudioInfo';
+import SignIn from './SignIn';
 
 type Props = {
   cfg: Cfg | null;
@@ -31,6 +32,8 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
       <form className="settings" aria-labelledby="settings-title" onSubmit={(e) => void submit(e)} onInput={() => setError('')}>
         <h2 id="settings-title">Plex server</h2>
         {!cfg && <p className="help">{COPY.connect[1]}</p>}
+        <SignIn onsave={onsave} />
+        <p className="help">Or enter the address and token yourself.</p>
         <label>
           Server URL
           <input name="url" type="url" placeholder="http://192.168.1.10:32400" required value={url} onChange={(e) => setUrl(e.target.value)} />

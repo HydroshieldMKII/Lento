@@ -1,0 +1,122 @@
+import { invoke } from '@tauri-apps/api/core';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import SignIn from './SignIn';
+
+const servers = [
+  { name: 'Home', token: 'tk', uris: ['https://a', 'https://b'] },
+  { name: 'Work', token: 'tw', uris: ['https://c'] },
+];
+
+let answer: unknown;
+let checks: number;
+
+const onsave = vi.fn<(c: { url: string; token: string }) => Promise<string | null>>(async () => null);
+
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+async function begin() {
+  render(createElement(SignIn, { onsave }));
+  click('Sign in with Plex');
+  await wait(0);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  answer = null;
+  checks = 0;
+  onsave.mockClear();
+
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === 'signin_start') return { id: 1, code: 'ab', url: 'https://app.plex.tv/auth#ab' };
+
+    if (cmd === 'signin_check') {
+      checks++;
+
+      return answer;
+    }
+
+    return null;
+  });
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe('SignIn', () => {
+  it('waits for the browser and shows the address', async () => {
+    await begin();
+
+    expect(screen.getByRole('status').textContent).toBe('Finish signing in in your browser. Waiting…');
+    expect(screen.getByText('https://app.plex.tv/auth#ab')).toBeTruthy();
+  });
+
+  it('connects at once to a single server, trying the next address when one fails', async () => {
+    answer = [servers[0]];
+    onsave.mockResolvedValueOnce('refused');
+    await begin();
+    await wait(2000);
+
+    expect(onsave.mock.calls.map((c) => c[0])).toEqual([
+      { url: 'https://a', token: 'tk' },
+      { url: 'https://b', token: 'tk' },
+    ]);
+  });
+
+  it('says which server could not be reached', async () => {
+    answer = [servers[1]];
+    onsave.mockResolvedValue('refused');
+    await begin();
+    await wait(2000);
+
+    expect(screen.getByRole('alert').textContent).toBe('Could not reach Work: refused');
+    expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
+  });
+
+  it('lets the user choose between several servers', async () => {
+    answer = servers;
+    await begin();
+    await wait(2000);
+
+    expect(screen.getByText('Choose a server')).toBeTruthy();
+    click('Work');
+    await wait(0);
+
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
+  });
+
+  it('reports an account without servers', async () => {
+    answer = [];
+    await begin();
+    await wait(2000);
+
+    expect(screen.getByRole('alert').textContent).toBe('No Plex server found on this account');
+  });
+
+  it('stops polling on cancel', async () => {
+    await begin();
+    await wait(2000);
+    const before = checks;
+
+    click('Cancel');
+    await wait(10_000);
+
+    expect(checks).toBe(before);
+    expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
+  });
+
+  it('gives up after five minutes', async () => {
+    await begin();
+    await wait(5 * 60 * 1000 + 2000);
+
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in timed out');
+  });
+
+  it('shows the error of a failed start', async () => {
+    vi.mocked(invoke).mockRejectedValueOnce('no network');
+    await begin();
+
+    expect(screen.getByRole('alert').textContent).toBe('no network');
+  });
+});
