@@ -48,6 +48,7 @@ export type PlayerState = {
   setShuffle: (on: boolean) => void;
   enqueue: (tracks: Track[], next: boolean) => string | null;
   dequeue: (pos: number) => boolean;
+  move: (from: number, to: number) => void;
   setPaused: (paused: boolean) => void;
   clear: () => void;
   poll: () => Promise<void>;
@@ -263,6 +264,20 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         get().requeue();
 
         return true;
+      },
+
+      move: (from, to) => {
+        const { current, order } = get();
+        const last = order.length - 1;
+
+        if (current == null || from === to || from < 0 || to < 0 || from > last || to > last) return;
+        const next = [...order];
+
+        next.splice(to, 0, ...next.splice(from, 1));
+        const at = from === current ? to : from < current && to >= current ? current - 1 : from > current && to <= current ? current + 1 : current;
+
+        set({ order: next, current: at });
+        get().requeue();
       },
 
       setPaused: (paused) => {

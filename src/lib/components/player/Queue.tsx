@@ -10,12 +10,13 @@ export type QueueProps = {
   onjump: (i: number) => void;
   onclose: () => void;
   onmenu: (i: number, x: number, y: number) => void;
+  onmove: (from: number, to: number) => void;
   onartist?: (t: Track) => void;
   onalbum?: (t: Track) => void;
   closing?: boolean;
 };
 
-export default function Queue({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, closing }: QueueProps) {
+export default function Queue({ track, queue, current, onjump, onclose, onmenu, onmove, onartist, onalbum, closing }: QueueProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => closeRef.current?.focus(), []);
@@ -36,6 +37,7 @@ export default function Queue({ track, queue, current, onjump, onclose, onmenu, 
         follow
         scope="queue"
         onmenu={onmenu}
+        onmove={onmove}
         onartist={onartist}
         onalbum={onalbum}
       />

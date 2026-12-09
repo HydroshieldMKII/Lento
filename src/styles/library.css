@@ -382,3 +382,20 @@ li[aria-current='true'] .eq {
   background: #b42318;
   color: #fff;
 }
+
+.tracks li.dragging .row {
+  opacity: 0.5;
+}
+
+.tracks li.drop-before .row {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tracks li.drop-after .row {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tracks.reordering,
+.tracks.reordering .row {
+  cursor: grabbing;
+}

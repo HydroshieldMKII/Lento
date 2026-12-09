@@ -53,6 +53,8 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
 
   const dequeue = (pos: number) => player.getState().dequeue(pos) && show('Removed from queue');
 
+  const move = (from: number, to: number) => player.getState().move(from, to);
+
   const trackMenu = (track: Track, x: number, y: number, owner: string, list: Playlist | null = null, pos: number | null = null) => {
     const inList = list && !list.smart && track.playlistItemID != null ? list : null;
 
@@ -68,6 +70,8 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
           ...(track.grandparentRatingKey && !showing({ artist: track.grandparentRatingKey }) ? [{ label: 'Go to artist', run: () => toArtist(track) }] : []),
           ...(track.parentRatingKey && !showing({ album: track.parentRatingKey }) ? [{ label: 'Go to album', run: () => toAlbum(track) }] : []),
           ...(inList ? [{ label: 'Remove from this playlist', danger: true, run: () => void editor.removeTrack(inList, track) }] : []),
+          ...(pos != null && pos > 0 ? [{ label: 'Move up', run: () => move(pos, pos - 1) }] : []),
+          ...(pos != null && pos < queueOf(player.getState()).length - 1 ? [{ label: 'Move down', run: () => move(pos, pos + 1) }] : []),
           ...(pos != null && pos !== player.getState().current ? [{ label: 'Remove from queue', run: () => dequeue(pos) }] : []),
         ],
       },
@@ -109,6 +113,7 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
     playRoute,
     enqueue,
     trackMenu,
+    move,
     playlistMenu,
     albumMenu,
 

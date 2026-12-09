@@ -79,6 +79,7 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
           onjump={actions.jump}
           onclose={closeQueue}
           onmenu={actions.queueMenu}
+          onmove={actions.move}
           onartist={actions.toArtist}
           onalbum={actions.toAlbum}
         />
@@ -92,6 +93,7 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
           onjump={actions.jump}
           onclose={closeNow}
           onmenu={actions.queueMenu}
+          onmove={actions.move}
           onartist={actions.toArtist}
           onalbum={actions.toAlbum}
           position={status.position}

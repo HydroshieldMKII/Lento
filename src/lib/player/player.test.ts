@@ -170,6 +170,43 @@ describe('player', () => {
     expect([keys(p), p.getState().current, trackOf(p.getState())?.ratingKey]).toEqual(['1 n 2 3 e', 0, '1']);
   });
 
+  it('move keeps the playing track current', async () => {
+    const p = make();
+
+    const cases: [number, number, string, number][] = [
+      [2, 0, '2 0 1 3 4', 0],
+      [0, 3, '1 2 3 0 4', 1],
+      [4, 0, '4 0 1 2 3', 3],
+      [3, 4, '0 1 2 4 3', 2],
+    ];
+
+    for (const [from, to, order, current] of cases) {
+      await p.getState().play(list(5), 2, false);
+      p.getState().move(from, to);
+      expect([keys(p), p.getState().current, trackOf(p.getState())?.ratingKey]).toEqual([order, current, '2']);
+    }
+  });
+
+  it('move re-sends the queue', async () => {
+    const p = make();
+
+    await p.getState().play(list(3), 0, false);
+    inv.mockClear();
+    p.getState().move(1, 2);
+    expect(inv.mock.calls.filter(([c]) => c === 'queue')).toHaveLength(1);
+  });
+
+  it('move ignores positions outside the queue', async () => {
+    const p = make();
+
+    await p.getState().play(list(3), 0, false);
+    inv.mockClear();
+    p.getState().move(1, 1);
+    p.getState().move(-1, 1);
+    p.getState().move(1, 3);
+    expect([keys(p), inv.mock.calls.filter(([c]) => c === 'queue')]).toEqual(['0 1 2', []]);
+  });
+
   it('shuffle keeps a track queued next where it is, both ways', async () => {
     const p = make();
 

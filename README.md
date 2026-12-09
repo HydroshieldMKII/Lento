@@ -35,5 +35,6 @@ To build from source instead, add `-s -- --build` at the end.
 | Ctrl+↑ / Ctrl+↓ (⌘ on macOS) | Volume up / down |
 | M | Mute |
 | / | Open search |
+| Alt+↑ / Alt+↓ | Move the focused queue row |
 | Menu key or right click | Track and playlist options |
 | Esc | Close Now playing, the queue or a menu |

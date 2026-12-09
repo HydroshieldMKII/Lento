@@ -129,6 +129,50 @@ describe('App player', () => {
     await waitFor(() => expect(bar().getByRole<HTMLInputElement>('slider', { name: 'Seek' }).value).toBe('3'));
   });
 
+  describe('queue reorder', () => {
+    const open = async () => {
+      await playing();
+      fireEvent.click(bar().getByRole('button', { name: 'Queue' }));
+
+      return within(await screen.findByRole('complementary', { name: 'Queue' }));
+    };
+
+    const urls = () => (sent('queue').at(-1)?.args as { urls: string[] }).urls;
+
+    it('moves the focused row with Alt+ArrowDown', async () => {
+      const queue = await open();
+
+      fireEvent.keyDown(queue.getByText('Song 1').closest('button')!, { key: 'ArrowDown', altKey: true });
+      expect(urls()[1]).toContain(player.getState().source[0]!.ratingKey);
+      expect(player.getState().current).toBe(1);
+    });
+
+    it('moves a row from its menu', async () => {
+      const queue = await open();
+
+      fireEvent.contextMenu(queue.getByText('Song 1').closest('button')!);
+      expect(screen.queryByRole('menuitem', { name: 'Move up' })).toBeNull();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+      expect(player.getState().current).toBe(1);
+      expect(sent('queue')).toHaveLength(1);
+    });
+
+    it('drags a row without playing it, and a click still plays', async () => {
+      const queue = await open();
+      const second = queue.getByText('Song 2').closest('button')!;
+      const plays = sent('play').length;
+
+      fireEvent.pointerDown(second, { button: 0, clientY: 100 });
+      fireEvent.pointerMove(second, { clientY: 160 });
+      fireEvent.pointerUp(second, { clientY: 160 });
+      fireEvent.click(second);
+      expect(sent('queue')).toHaveLength(1);
+      expect(sent('play')).toHaveLength(plays);
+      fireEvent.click(queue.getByText('Song 3').closest('button')!);
+      expect(sent('play')).toHaveLength(plays + 1);
+    });
+  });
+
   it('opens the queue and Now Playing with lyrics, and closes them', async () => {
     await playing();
     fireEvent.click(bar().getByRole('button', { name: 'Queue' }));

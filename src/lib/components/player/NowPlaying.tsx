@@ -92,7 +92,22 @@ function useBackdrop(art: string | undefined) {
   return { backdrop: ref, over };
 }
 
-export default function NowPlaying({ track, queue, current, onjump, onclose, onmenu, onartist, onalbum, closing, position, onseek, format, still }: Props) {
+export default function NowPlaying({
+  track,
+  queue,
+  current,
+  onjump,
+  onclose,
+  onmenu,
+  onmove,
+  onartist,
+  onalbum,
+  closing,
+  position,
+  onseek,
+  format,
+  still,
+}: Props) {
   const [panel, setPanel] = useState<Panel>(() => readPref('np-panel'));
 
   const pick = (p: Panel) => {
@@ -154,6 +169,7 @@ export default function NowPlaying({ track, queue, current, onjump, onclose, onm
               follow
               scope="queue"
               onmenu={onmenu}
+              onmove={onmove}
               onartist={onartist}
               onalbum={onalbum}
             />

@@ -6,6 +6,7 @@ import { useScrollAnchor } from '../../app/scroll';
 import { glide, reduced } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
+import { useReorder } from './reorder';
 import { offsetIn, scrollerOf, sizing, spaced, useBox, useKeep } from './virtual';
 
 type Props = {
@@ -19,6 +20,7 @@ type Props = {
   scope?: 'main' | 'queue';
   anchored?: boolean;
   onmenu?: (i: number, x: number, y: number, owner: string) => void;
+  onmove?: (from: number, to: number) => void;
   onartist?: (t: Track) => void;
   onalbum?: (t: Track) => void;
   here?: { artist?: string; album?: string } | undefined;
@@ -46,6 +48,7 @@ function TrackList({
   scope = 'main',
   anchored = false,
   onmenu,
+  onmove,
   onartist,
   onalbum,
   here,
@@ -60,6 +63,8 @@ function TrackList({
   const measure = useCallback((el: HTMLElement, box: HTMLElement) => setMargin(offsetIn(el, box)), []);
   const [ref, list] = useBox(measure);
   const keep = useKeep();
+  const reorder = useReorder(n, H, onmove);
+  const { drag } = reorder;
 
   const virtualizer = useVirtualizer({
     ...sizing,
@@ -173,14 +178,22 @@ function TrackList({
           {column('duration', 'Duration', 'dur')}
         </div>
       )}
-      <ol className="tracks" ref={ref} onWheel={() => stop.current()}>
+      <ol className={drag ? 'tracks reordering' : 'tracks'} ref={ref} onWheel={() => stop.current()} {...reorder.list}>
         {rows.map((row, k) => {
           const i = row.index;
           const t = tracks[i];
 
           if (!t) return null;
           const open = owner === `${scope}:${i}`;
-          const classes = [follow && currentIndex != null && i < currentIndex && 'played', open && 'menu-open'].filter(Boolean);
+
+          const classes = [
+            follow && currentIndex != null && i < currentIndex && 'played',
+            open && 'menu-open',
+            drag?.from === i && 'dragging',
+            drag?.to === i && drag.to < drag.from && 'drop-before',
+            drag?.to === i && drag.to > drag.from && 'drop-after',
+          ].filter(Boolean);
+
           const toArtist = onartist && t.grandparentRatingKey && t.grandparentRatingKey !== here?.artist;
           const toAlbum = onalbum && t.parentRatingKey && t.parentRatingKey !== here?.album;
 
