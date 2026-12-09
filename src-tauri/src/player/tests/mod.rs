@@ -136,9 +136,10 @@ fn lagging_device(sh: &Arc<Shared>, rate: u32, channels: usize, lag: Duration, c
     let (s, halt, last) = (sh.clone(), stop.halt.clone(), stop.last.clone());
     thread::spawn(move || {
         let mut buf = vec![0.0; 256 * channels];
+        let mut gain = 0.0f32;
         while !halt.load(SeqCst) {
             let before = s.played.load(SeqCst);
-            fill(&s, &mut cons, channels, &mut buf);
+            fill(&s, &mut cons, channels, &mut buf, &mut gain);
             if s.played.load(SeqCst) > before {
                 *last.lock().unwrap() = Instant::now();
             }

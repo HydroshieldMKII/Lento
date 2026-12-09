@@ -8,7 +8,7 @@ use symphonia::core::io::MediaSource;
 
 use super::Shared;
 
-const CACHE_BYTES: usize = 512 << 20;
+const CACHE_BYTES: usize = 256 << 20;
 
 #[derive(Default)]
 pub(super) struct Dl {

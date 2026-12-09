@@ -11,10 +11,11 @@ pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, 
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
+    let mut gain = 0.0f32;
     let stream = device
         .build_output_stream(
             config,
-            move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&play, &mut cons, channels, out),
+            move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&play, &mut cons, channels, out, &mut gain),
             move |e| match e.kind() {
                 cpal::ErrorKind::DeviceNotAvailable => *lost.lost.lock().unwrap() = Some(e.to_string()),
                 _ => eprintln!("audio output: {e}"),

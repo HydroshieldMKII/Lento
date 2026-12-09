@@ -54,19 +54,37 @@ pub(super) fn ring(rate: u32, channels: usize) -> (rtrb::Producer<f32>, rtrb::Co
     rtrb::RingBuffer::new(rate as usize * channels)
 }
 
-pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut [f32]) {
-    if sh.flush.load(Acquire) {
+pub(super) const FADE: usize = 256;
+
+pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut [f32], gain: &mut f32) {
+    let flush = sh.flush.load(Acquire);
+    let stop = flush || sh.paused.load(Relaxed);
+    let frames = (out.len() / channels).min(cons.slots() / channels);
+    let mut n = 0;
+    if let Ok(chunk) = cons.read_chunk(frames * channels) {
+        let (a, b) = chunk.as_slices();
+        out[..a.len()].copy_from_slice(a);
+        out[a.len()..frames * channels].copy_from_slice(b);
+        for frame in out[..frames * channels].chunks_exact_mut(channels) {
+            if stop && *gain == 0.0 {
+                break;
+            }
+            *gain = if stop { (*gain - 1.0 / FADE as f32).max(0.0) } else { (*gain + 1.0 / FADE as f32).min(1.0) };
+            if *gain < 1.0 {
+                for s in frame {
+                    *s *= *gain;
+                }
+            }
+            n += channels;
+        }
+        chunk.commit(n);
+    }
+    if flush && (*gain == 0.0 || cons.slots() < channels) {
         if let Ok(chunk) = cons.read_chunk(cons.slots()) {
             chunk.commit_all();
         }
+        *gain = 0.0;
         sh.flush.store(false, Release);
-    }
-    let n = if sh.paused.load(Relaxed) { 0 } else { out.len().min(cons.slots()) };
-    if let Ok(chunk) = cons.read_chunk(n) {
-        let (a, b) = chunk.as_slices();
-        out[..a.len()].copy_from_slice(a);
-        out[a.len()..n].copy_from_slice(b);
-        chunk.commit_all();
     }
     out[n..].fill(0.0);
     let bits = sh.volume.load(Relaxed);
