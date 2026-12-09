@@ -23,7 +23,7 @@ Linux and macOS:
 curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh
 ```
 
-The script asks whether to install the prebuilt app (the Flatpak on Linux, the app on macOS) or to build it from source, and offers to install the tools that path needs.
+The script asks how to install: the Flatpak or a build from source on Linux, the app or a build from source on macOS. It offers to install the tools the chosen way needs.
 
 Or download from [Releases](https://github.com/HydroshieldMKII/Lento/releases):
 

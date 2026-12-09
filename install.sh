@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installer for Lento, a simple and fast music player for Linux and macOS.
-# Asks whether to install the prebuilt app (the Flatpak on Linux, the unsigned app on macOS) or to build from source.
+# Asks how to install: the Flatpak or a build from source on Linux, the unsigned app or a build from source on macOS.
 # Source: https://github.com/HydroshieldMKII/Lento/blob/main/install.sh
 set -eu
 
@@ -65,20 +65,54 @@ fetch_source() {
   cd "$CACHE/src"
 }
 
-linux() {
-  need flatpak flatpak
+lib() {
+  pkg-config --exists "$1" 2>/dev/null || missing="$missing $2"
+}
 
+linux() {
   if [ "$mode" = source ]; then
-    need flatpak-builder flatpak-builder
-    need git git
+    pm=''
+
+    for p in dnf apt-get pacman zypper; do
+      if command -v "$p" >/dev/null 2>&1; then
+        pm=$p
+        break
+      fi
+    done
+
+    case $pm in
+      apt-get) set -- git cargo npm build-essential pkg-config libwebkit2gtk-4.1-dev libasound2-dev ;;
+      pacman) set -- git rust npm base-devel pkgconf webkit2gtk-4.1 alsa-lib ;;
+      zypper) set -- git cargo npm gcc pkgconf-pkg-config webkit2gtk3-devel alsa-devel ;;
+      *) set -- git cargo nodejs-npm gcc pkgconf-pkg-config webkit2gtk4.1-devel alsa-lib-devel ;;
+    esac
+
+    need git "$1"
+    need cargo "$2"
+    need npm "$3"
+    need cc "$4"
+    need pkg-config "$5"
+    lib webkit2gtk-4.1 "$6"
+    lib alsa "$7"
     install_missing dnf apt-get pacman zypper
     fetch_source
-    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    flatpak-builder --user --install --install-deps-from=flathub --force-clean build-dir flatpak/io.github.hydroshieldmkii.Lento.yml
-    echo "Installed. Start Lento from your applications, or run: flatpak run io.github.hydroshieldmkii.Lento"
+    npm ci
+    npm run tauri build -- --no-bundle
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    install -Dm755 src-tauri/target/release/lento "$HOME/.local/bin/lento"
+    install -Dm644 flatpak/io.github.hydroshieldmkii.Lento.desktop "$data/applications/io.github.hydroshieldmkii.Lento.desktop"
+    install -Dm644 src-tauri/icons/icon.png "$data/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Lento.png"
+    echo "Installed $HOME/.local/bin/lento. Start Lento from your applications, or run: lento"
+
+    case ":$PATH:" in
+      *":$HOME/.local/bin:"*) ;;
+      *) echo "Add $HOME/.local/bin to your PATH to run lento from a terminal." ;;
+    esac
+
     return
   fi
 
+  need flatpak flatpak
   need curl curl
   install_missing dnf apt-get pacman zypper
   curl -fL --proto '=https' -o "$CACHE/lento.flatpak" "$REPO/releases/latest/download/lento.flatpak"
