@@ -2,11 +2,15 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::*;
 
 use super::super::Shared;
-use super::super::output::{FADE, Out, Output, fill, ring};
+use super::super::output::{FADE, Fade, Out, Output, fill, ring};
 use super::until;
 
 fn info(rate: u32) -> Output {
     Output { host: "test".into(), device: "d".into(), rate, channels: 2 }
+}
+
+fn fade(gain: f32) -> Fade {
+    Fade { gain, ..Fade::new(2) }
 }
 
 #[test]
@@ -19,7 +23,7 @@ fn fill_plays_what_was_pushed_and_counts_frames() {
     assert_eq!(out.push(&mut pending), 2, "only whole frames");
     assert_eq!(pending, [0.5]);
     let mut buf = [9.0; 6];
-    fill(&sh, &mut cons, 2, &mut buf, &mut 1.0);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade(1.0));
     assert_eq!(buf, [0.1, 0.2, 0.3, 0.4, 0.0, 0.0], "silence once the ring is empty");
     assert_eq!(sh.played.load(Relaxed), 2);
 }
@@ -32,7 +36,7 @@ fn fill_applies_volume() {
     out.push(&mut vec![0.5, -0.5]);
     sh.volume.store(0.5f32.to_bits(), Relaxed);
     let mut buf = [1.0; 2];
-    fill(&sh, &mut cons, 2, &mut buf, &mut 1.0);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade(1.0));
     assert_eq!(buf, [0.25, -0.25], "half volume");
 }
 
@@ -44,20 +48,20 @@ fn a_faded_fill_holds_on_pause_and_drops_on_flush() {
     out.push(&mut vec![0.5, -0.5, 0.25, -0.25]);
     sh.paused.store(true, Relaxed);
     let mut buf = [1.0; 2];
-    fill(&sh, &mut cons, 2, &mut buf, &mut 0.0);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade(0.0));
     assert_eq!((buf, sh.played.load(Relaxed)), ([0.0, 0.0], 0), "paused plays silence");
     sh.paused.store(false, Relaxed);
     sh.flush.store(true, Relaxed);
-    fill(&sh, &mut cons, 2, &mut buf, &mut 0.0);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade(0.0));
     assert_eq!(buf, [0.0, 0.0], "a flush drops what was queued");
     assert_eq!(cons.slots(), 0);
     assert!(!sh.flush.load(Relaxed));
 }
 
-fn ones(sh: &Arc<Shared>) -> rtrb::Consumer<f32> {
+fn ones(sh: &Arc<Shared>, frames: usize) -> rtrb::Consumer<f32> {
     let (prod, cons) = ring(1_000, 2);
     let mut out = Out::new(sh, Box::new(()), prod, info(1_000));
-    out.push(&mut vec![1.0; 1_200]);
+    out.push(&mut vec![1.0; 2 * frames]);
     cons
 }
 
@@ -65,14 +69,14 @@ fn ones(sh: &Arc<Shared>) -> rtrb::Consumer<f32> {
 fn pause_fades_out_then_holds() {
     let sh = Arc::new(Shared::default());
     sh.volume.store(1f32.to_bits(), Relaxed);
-    let mut cons = ones(&sh);
+    let mut cons = ones(&sh, 600);
     sh.paused.store(true, Relaxed);
-    let (mut buf, mut gain) = (vec![9.0; 600], 1.0);
-    fill(&sh, &mut cons, 2, &mut buf, &mut gain);
+    let (mut buf, mut fade) = (vec![9.0; 600], fade(1.0));
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade);
     assert_eq!(buf[0], 255.0 / 256.0);
     assert_eq!(buf[2 * FADE - 2..2 * FADE], [0.0, 0.0]);
     assert_eq!(sh.played.load(Relaxed), FADE as u64);
-    fill(&sh, &mut cons, 2, &mut buf, &mut gain);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade);
     assert_eq!(sh.played.load(Relaxed), FADE as u64, "a faded pause consumes nothing");
     assert_eq!(cons.slots(), 1_200 - 2 * FADE);
 }
@@ -81,9 +85,9 @@ fn pause_fades_out_then_holds() {
 fn resume_fades_in() {
     let sh = Arc::new(Shared::default());
     sh.volume.store(1f32.to_bits(), Relaxed);
-    let mut cons = ones(&sh);
+    let mut cons = ones(&sh, 600);
     let mut buf = vec![9.0; 600];
-    fill(&sh, &mut cons, 2, &mut buf, &mut 0.0);
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade(0.0));
     assert_eq!(buf[0], 1.0 / 256.0);
     assert_eq!(buf[2 * FADE - 2..], [1.0; 600 - 2 * (FADE - 1)]);
 }
@@ -92,13 +96,49 @@ fn resume_fades_in() {
 fn flush_fades_then_drops() {
     let sh = Arc::new(Shared::default());
     sh.volume.store(1f32.to_bits(), Relaxed);
-    let mut cons = ones(&sh);
+    let mut cons = ones(&sh, 600);
     sh.flush.store(true, Relaxed);
-    let (mut buf, mut gain) = (vec![9.0; 600], 1.0);
-    fill(&sh, &mut cons, 2, &mut buf, &mut gain);
+    let (mut buf, mut fade) = (vec![9.0; 600], fade(1.0));
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade);
     assert_eq!(buf[0], 255.0 / 256.0);
     assert_eq!(buf[2 * FADE - 2..], [0.0; 600 - 2 * (FADE - 1)]);
-    assert_eq!((cons.slots(), sh.flush.load(Relaxed), gain), (0, false, 0.0));
+    assert_eq!((cons.slots(), sh.flush.load(Relaxed), fade.gain), (0, false, 0.0));
+}
+
+#[test]
+fn a_fthat_runs_out_of_frames_decays_the_last_one() {
+    let ramp: Vec<f32> = (0..300).flat_map(|i| [(255.0 - i as f32).max(0.0) / 256.0; 2]).collect();
+    for volume in [1.0f32, 0.5] {
+        let sh = Arc::new(Shared::default());
+        sh.volume.store(volume.to_bits(), Relaxed);
+        let mut cons = ones(&sh, 100);
+        sh.paused.store(true, Relaxed);
+        let mut buf = vec![9.0; 600];
+        fill(&sh, &mut cons, 2, &mut buf, &mut fade(1.0));
+        assert_eq!(buf, ramp.iter().map(|s| s * volume).collect::<Vec<_>>(), "the held frame keeps the ramp going to 0");
+        assert_eq!(sh.played.load(Relaxed), 100, "held frames are not counted");
+    }
+
+    let sh = Arc::new(Shared::default());
+    sh.volume.store(1f32.to_bits(), Relaxed);
+    let (mut cons, mut f) = (ones(&sh, 10), fade(1.0));
+    let mut buf = vec![9.0; 600];
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    sh.paused.store(true, Relaxed);
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert!(buf.iter().all(|&s| s == 0.0), "after running dry a pause does not replay an old sample");
+
+    let sh = Arc::new(Shared::default());
+    sh.volume.store(1f32.to_bits(), Relaxed);
+    let (mut cons, mut f) = (ones(&sh, 100), fade(1.0));
+    sh.flush.store(true, Relaxed);
+    let mut buf = vec![9.0; 128];
+    for _ in 0..3 {
+        fill(&sh, &mut cons, 2, &mut buf, &mut f);
+        assert!(sh.flush.load(Relaxed) && f.gain > 0.0, "the flush waits for the tail");
+    }
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!((sh.flush.load(Relaxed), f.gain), (false, 0.0));
 }
 
 #[test]
@@ -109,10 +149,10 @@ fn steady_playback_is_untouched() {
     let mut out = Out::new(&sh, Box::new(()), prod, info(1_000));
     let input: Vec<f32> = (0..1_200).map(|i| (i as f32 * 0.37).sin()).collect();
     out.push(&mut input.clone());
-    let (mut buf, mut gain) = (vec![9.0; 1_200], 1.0);
-    fill(&sh, &mut cons, 2, &mut buf, &mut gain);
+    let (mut buf, mut fade) = (vec![9.0; 1_200], fade(1.0));
+    fill(&sh, &mut cons, 2, &mut buf, &mut fade);
     assert!(buf.iter().zip(&input).all(|(a, b)| a.to_bits() == b.to_bits()));
-    assert_eq!(gain, 1.0);
+    assert_eq!(fade.gain, 1.0);
 }
 
 #[test]

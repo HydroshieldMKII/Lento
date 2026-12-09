@@ -16,7 +16,7 @@ use symphonia::core::io::MediaSource;
 use super::Shared;
 use super::decode::{Dec, next_samples};
 use super::engine::Engine;
-use super::output::{Out, Output, fill, ring};
+use super::output::{Fade, Out, Output, fill, ring};
 
 fn pcm24(n: i32) -> (Vec<i32>, Vec<u8>) {
     let samples: Vec<i32> = (0..n).map(|i| (i.wrapping_mul(7919) & 0xFF_FFFF) - (1 << 23)).collect();
@@ -136,10 +136,10 @@ fn lagging_device(sh: &Arc<Shared>, rate: u32, channels: usize, lag: Duration, c
     let (s, halt, last) = (sh.clone(), stop.halt.clone(), stop.last.clone());
     thread::spawn(move || {
         let mut buf = vec![0.0; 256 * channels];
-        let mut gain = 0.0f32;
+        let mut fade = Fade::new(channels);
         while !halt.load(SeqCst) {
             let before = s.played.load(SeqCst);
-            fill(&s, &mut cons, channels, &mut buf, &mut gain);
+            fill(&s, &mut cons, channels, &mut buf, &mut fade);
             if s.played.load(SeqCst) > before {
                 *last.lock().unwrap() = Instant::now();
             }

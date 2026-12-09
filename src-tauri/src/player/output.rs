@@ -56,7 +56,18 @@ pub(super) fn ring(rate: u32, channels: usize) -> (rtrb::Producer<f32>, rtrb::Co
 
 pub(super) const FADE: usize = 256;
 
-pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut [f32], gain: &mut f32) {
+pub(super) struct Fade {
+    pub(super) gain: f32,
+    pub(super) last: Vec<f32>,
+}
+
+impl Fade {
+    pub(super) fn new(channels: usize) -> Self {
+        Self { gain: 0.0, last: vec![0.0; channels] }
+    }
+}
+
+pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize, out: &mut [f32], fade: &mut Fade) {
     let flush = sh.flush.load(Acquire);
     let stop = flush || sh.paused.load(Relaxed);
     let frames = (out.len() / channels).min(cons.slots() / channels);
@@ -66,31 +77,46 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
         out[..a.len()].copy_from_slice(a);
         out[a.len()..frames * channels].copy_from_slice(b);
         for frame in out[..frames * channels].chunks_exact_mut(channels) {
-            if stop && *gain == 0.0 {
+            if stop && fade.gain == 0.0 {
                 break;
             }
-            *gain = if stop { (*gain - 1.0 / FADE as f32).max(0.0) } else { (*gain + 1.0 / FADE as f32).min(1.0) };
-            if *gain < 1.0 {
+            fade.last.copy_from_slice(frame);
+            fade.gain = if stop { (fade.gain - 1.0 / FADE as f32).max(0.0) } else { (fade.gain + 1.0 / FADE as f32).min(1.0) };
+            if fade.gain < 1.0 {
                 for s in frame {
-                    *s *= *gain;
+                    *s *= fade.gain;
                 }
             }
             n += channels;
         }
         chunk.commit(n);
     }
-    if flush && (*gain == 0.0 || cons.slots() < channels) {
+    let mut end = n;
+    if stop {
+        for frame in out[n..].chunks_exact_mut(channels) {
+            if fade.gain == 0.0 {
+                break;
+            }
+            fade.gain = (fade.gain - 1.0 / FADE as f32).max(0.0);
+            for (s, l) in frame.iter_mut().zip(&fade.last) {
+                *s = l * fade.gain;
+            }
+            end += channels;
+        }
+    } else if frames < out.len() / channels {
+        fade.last.fill(0.0);
+    }
+    if flush && fade.gain == 0.0 {
         if let Ok(chunk) = cons.read_chunk(cons.slots()) {
             chunk.commit_all();
         }
-        *gain = 0.0;
         sh.flush.store(false, Release);
     }
-    out[n..].fill(0.0);
+    out[end..].fill(0.0);
     let bits = sh.volume.load(Relaxed);
     if bits != 1f32.to_bits() {
         let volume = f32::from_bits(bits);
-        out[..n].iter_mut().for_each(|s| *s *= volume);
+        out[..end].iter_mut().for_each(|s| *s *= volume);
     }
     sh.played.fetch_add((n / channels) as u64, Relaxed);
 }
