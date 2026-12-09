@@ -100,6 +100,7 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
         .into_iter()
         .filter(|r| r.provides.split(',').any(|p| p.trim() == "server"))
         .filter_map(|mut r| {
+            r.connections.retain(|c| c.local || !c.uri.starts_with("http://"));
             r.connections.sort_by_key(|c| if c.relay { 2 } else { u8::from(!c.local) });
             let uris = r.connections.into_iter().map(|c| c.uri).collect();
             Some(Found { name: r.name, token: r.access_token.filter(|t| !t.is_empty())?, uris })
@@ -190,6 +191,10 @@ mod tests {
         let found = block(servers(serve(json(RESOURCES)).trim_end_matches('/'), "tok")).unwrap();
         let uris = ["http://local", "https://remote", "https://relay"].map(String::from).to_vec();
         assert_eq!(found, [Found { name: "Home".into(), token: "s".into(), uris }]);
+        let plain = r#"[{"name":"Away","provides":"server","accessToken":"s","connections":[
+            {"uri":"http://remote","local":false,"relay":false},{"uri":"http://lan","local":true,"relay":false}]}]"#;
+        let kept = block(servers(serve(json(plain)).trim_end_matches('/'), "tok")).unwrap();
+        assert_eq!(kept[0].uris, ["http://lan"], "a plain http address that is not local would send the token in the clear");
         let tokenless = r#"[{"name":"Shared","provides":"server","connections":[]}]"#;
         assert_eq!(block(servers(serve(json(tokenless)).trim_end_matches('/'), "tok")), Ok(vec![]));
     }
