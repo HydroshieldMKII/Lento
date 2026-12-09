@@ -45,6 +45,7 @@ function useBackdrop(art: string | undefined) {
   const ref = useRef<HTMLCanvasElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
   const soft = useRef<HTMLCanvasElement | null>(null);
+  const fading = useRef<Animation | null>(null);
 
   useEffect(() => {
     const backdrop = ref.current;
@@ -58,6 +59,18 @@ function useBackdrop(art: string | undefined) {
       const fade = soft.current && next && !reduced() && backdrop.width > 0 && backdrop.height > 0 ? over.current : null;
 
       if (fade) {
+        if (fading.current?.playState === 'running') {
+          const ctx = backdrop.getContext('2d');
+
+          if (ctx) {
+            ctx.globalAlpha = Number(getComputedStyle(fade).opacity);
+            ctx.drawImage(fade, 0, 0);
+            ctx.globalAlpha = 1;
+          }
+
+          fading.current.cancel();
+        }
+
         fade.width = backdrop.width;
         fade.height = backdrop.height;
         fade.getContext('2d')?.drawImage(backdrop, 0, 0);
@@ -65,7 +78,7 @@ function useBackdrop(art: string | undefined) {
 
       soft.current = next;
       repaint();
-      fade?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease' });
+      if (fade) fading.current = fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease' });
     };
 
     addEventListener('resize', repaint);

@@ -114,6 +114,35 @@ describe('NowPlaying backdrop', () => {
       expect(calls[0]![1]).toMatchObject({ duration: 300 });
     });
 
+    it('starts a second fade from the blend still on screen', async () => {
+      const draws: { on: HTMLCanvasElement; from: unknown }[] = [];
+      const cancel = vi.fn();
+
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+        return { drawImage: (from: unknown) => draws.push({ on: this, from }), clearRect: () => {} } as unknown as CanvasRenderingContext2D;
+      } as never);
+
+      vi.spyOn(Element.prototype, 'animate').mockReturnValue({ playState: 'running', cancel } as unknown as Animation);
+
+      const view = render(ui(track('1')));
+      const backdrop = view.container.querySelector<HTMLCanvasElement>('.np-bg canvas')!;
+      const over = view.container.querySelector<HTMLCanvasElement>('.np-over')!;
+
+      await act(async () => images[0]!.decoded());
+      view.rerender(ui(track('2', { parentThumb: '/b' })));
+      await act(async () => images[1]!.decoded());
+      draws.length = 0;
+      view.rerender(ui(track('3', { parentThumb: '/c' })));
+      await act(async () => images[2]!.decoded());
+
+      const blend = draws.findIndex((d) => d.on === backdrop && d.from === over);
+      const copy = draws.findIndex((d) => d.on === over);
+
+      expect(blend).toBeGreaterThanOrEqual(0);
+      expect(blend).toBeLessThan(copy);
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
     it('does not fade on first open', async () => {
       const spy = vi.spyOn(Element.prototype, 'animate');
       const { container } = render(ui(track('1')));
