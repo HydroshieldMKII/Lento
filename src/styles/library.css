@@ -169,6 +169,7 @@ li[aria-current='true'] .row .hover-play {
   height: 14px;
   opacity: calc(0.45 + 0.55 * var(--amp));
   transition: --amp var(--slow) var(--ease);
+  will-change: transform;
 }
 .eq i {
   width: 3px;
