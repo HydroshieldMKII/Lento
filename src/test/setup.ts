@@ -16,8 +16,6 @@ Element.prototype.scrollTo = function () {};
 
 Element.prototype.scrollIntoView = function () {};
 
-Element.prototype.setPointerCapture = function () {};
-
 document.elementFromPoint = () => null;
 
 HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {

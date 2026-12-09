@@ -230,6 +230,7 @@ describe('Lyrics', () => {
     expect(fill()).toEqual([0.1875, 0, 0, 0, 0, 0]);
     view.rerender(ui(15));
     expect(fill()).toEqual([1, 1, 1, 1, 0.375, 0]);
+    expect([...document.querySelectorAll('.dots')].map((d) => d.classList.contains('gone'))).toEqual([true, false]);
   });
 
   it('scrolls back to the top when the position returns before the first line', async () => {

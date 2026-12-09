@@ -69,6 +69,24 @@ describe('App player', () => {
     expect(sent('play').at(-1)?.args).toMatchObject({ at: 40 });
   });
 
+  it('keeps the grab point on the dot, and ignores a press on it that does not move', async () => {
+    await playing();
+    const seek = bar().getByRole<HTMLInputElement>('slider', { name: 'Seek' });
+    const before = sent('play').length;
+
+    await waitFor(() => expect(seek.value).toBe('12'));
+    seek.getBoundingClientRect = () => ({ left: 0, width: 512 }) as DOMRect;
+    fireEvent.pointerDown(seek, { clientX: 33 });
+    fireEvent.change(seek, { target: { value: '11' } });
+    expect(seek.value).toBe('12');
+    fireEvent.pointerUp(seek, { clientX: 34 });
+    expect(sent('play')).toHaveLength(before);
+    fireEvent.pointerDown(seek, { clientX: 33 });
+    fireEvent.change(seek, { target: { value: '50' } });
+    fireEvent.pointerUp(seek, { clientX: 131 });
+    expect(sent('play').at(-1)?.args).toMatchObject({ at: 51 });
+  });
+
   it('drops a pending drag when the track changes', async () => {
     await playing();
     const seek = bar().getByRole('slider', { name: 'Seek' });

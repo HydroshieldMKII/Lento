@@ -237,28 +237,22 @@ body.np-open footer {
   align-items: center;
   gap: 0.28em;
   height: 1.25em;
+  transform-origin: left center;
+  transition:
+    opacity calc(var(--slow) / 2) linear calc(var(--slow) / 2),
+    transform var(--slow) cubic-bezier(0.36, 0, 0.66, -1);
+}
+.lyrics .dots.gone {
+  opacity: 0;
+  transform: scale(0.2);
 }
 .lyrics .dots i {
-  position: relative;
   width: 0.45em;
   height: 0.45em;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--text) 30%, transparent);
-}
-.lyrics .dots i::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
   background: var(--text);
-  transform: scale(var(--p));
-  transition: transform 0.5s linear;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lyrics .dots i::after {
-    transform: none;
-    opacity: var(--p);
-  }
+  opacity: calc(0.25 + 0.75 * var(--p));
+  transition: opacity 0.5s linear;
 }
 .lyrics-note {
   display: flex;

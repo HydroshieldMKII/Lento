@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { byline, time, trackArt, type Repeat, type Track } from '../../api';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
@@ -34,10 +34,12 @@ type Props = {
 
 const nextRepeat: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' };
 const pct = (value: number, max: number) => ({ '--p': `${max > 0 ? (value / max) * 100 : 0}%` }) as CSSProperties;
+const THUMB = 12;
 
 function SeekBar({ position, length, disabled, onseek }: { position: number; length: number; disabled: boolean; onseek: (at: number) => void }) {
   const [drag, setDrag] = useState<number | null>(null);
   const down = useRef(false);
+  const grab = useRef<{ x: number; secs: number } | null>(null);
 
   const commit = (at: number) => {
     setDrag(null);
@@ -46,10 +48,27 @@ function SeekBar({ position, length, disabled, onseek }: { position: number; len
 
   const shown = drag ?? position;
 
-  const release = () => {
+  const release = useEffectEvent((x: number) => {
+    if (!down.current) return;
+    const still = grab.current && Math.abs(x - grab.current.x) < 3;
+
     down.current = false;
-    if (drag !== null) commit(drag);
-  };
+    grab.current = null;
+    if (still) setDrag(null);
+    else if (drag !== null) commit(drag);
+  });
+
+  useEffect(() => {
+    const up = (e: PointerEvent) => release(e.clientX);
+
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+
+    return () => {
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+    };
+  }, []);
 
   return (
     <>
@@ -67,17 +86,19 @@ function SeekBar({ position, length, disabled, onseek }: { position: number; len
         disabled={disabled}
         style={pct(shown, length)}
         onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const run = r.width - THUMB;
+          const off = e.clientX - (r.left + THUMB / 2 + (length > 0 ? shown / length : 0) * run);
+
           down.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
+          grab.current = run > 0 && Math.abs(off) <= THUMB / 2 + 2 ? { x: e.clientX, secs: (off * length) / run } : null;
         }}
         onChange={(e) => {
-          const at = Number(e.target.value);
+          const at = Math.min(length, Math.max(0, Math.round(Number(e.target.value) - (grab.current?.secs ?? 0))));
 
           if (down.current) setDrag(at);
           else commit(at);
         }}
-        onPointerUp={release}
-        onPointerCancel={release}
         onBlur={() => drag !== null && commit(drag)}
       />
       <span id="dur">{time(length)}</span>

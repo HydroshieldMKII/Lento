@@ -24,7 +24,10 @@ export default function Sidebar({ root, settings, inert, onnav, onsettings, onop
   return (
     <aside inert={inert}>
       <div className="brand">
-        <span className="brand-mark" aria-hidden="true"></span>
+        <svg className="brand-mark" viewBox="5 5 38 38" aria-hidden="true">
+          <path d="M9 30.5A15 15 0 0 1 39 30.5" strokeWidth="5" />
+          <circle cx="24" cy="30" r="4.6" />
+        </svg>
         <span>Lento</span>
       </div>
       <nav aria-label="Library">

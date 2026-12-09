@@ -120,7 +120,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
               style={lyrics.timed ? ({ '--d': Math.min(Math.abs(i - now), 4) } as CSSProperties) : undefined}
             >
               {gap >= GAP ? (
-                <span className="dots" aria-hidden="true">
+                <span className={i < now ? 'dots gone' : 'dots'} aria-hidden="true">
                   {[0, 1, 2].map((k) => (
                     <i key={k} style={{ '--p': Math.min(1, Math.max(0, done * 3 - k)) } as CSSProperties}></i>
                   ))}
