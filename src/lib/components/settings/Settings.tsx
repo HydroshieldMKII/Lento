@@ -53,22 +53,19 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
           </button>
         </div>
       </form>
-      <section className="settings" aria-labelledby="player-title">
-        <h2 id="player-title">Player</h2>
-        <label className="check">
-          <input type="checkbox" checked={showFormat} onChange={(e) => onformat(e.currentTarget.checked)} />
-          Show audio format
-        </label>
-      </section>
       <section className="settings" aria-labelledby="look-title">
         <h2 id="look-title">Appearance</h2>
-        <label>
+        <label className="pref">
           Theme
           <select className="filter sort-by" value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
             <option value="auto">Automatic</option>
             <option value="light">Light</option>
             <option value="dark">Dark</option>
           </select>
+        </label>
+        <label className="pref check">
+          Show audio format
+          <input type="checkbox" checked={showFormat} onChange={(e) => onformat(e.currentTarget.checked)} />
         </label>
       </section>
       <AudioInfo />

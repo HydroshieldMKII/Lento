@@ -72,10 +72,12 @@ pub(super) fn hardware() -> Vec<Hardware> {
     vec![]
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(": ")).map(str::trim)
 }
 
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn hw_params(name: String, text: &str) -> Option<Hardware> {
     Some(Hardware {
         rate: field(text, "rate")?.split_whitespace().next()?.parse().ok()?,

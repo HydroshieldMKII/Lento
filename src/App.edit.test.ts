@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { row, start } from './test/app';
-import { plexCalls, sent, serve, state } from './test/plex';
+import { nav, row, start } from './test/app';
+import { plexCalls, sent, serve, state, tracks } from './test/plex';
 
 beforeEach(() => serve());
 
@@ -47,6 +47,23 @@ describe('App editing', () => {
     fireEvent.submit(screen.getByLabelText('New playlist').closest('form')!);
     await screen.findByText('Created Fresh');
     expect(plexCalls('POST').at(-1)?.args.url).toContain('title=Fresh');
+  });
+
+  it('adds a whole album to a new playlist, from its card and from its page', async () => {
+    await start();
+    fireEvent.click(nav('Albums'));
+    await screen.findByText('Record');
+    fireEvent.click(screen.getByRole('button', { name: 'More options for Record' }));
+    fireEvent.click(menuItem('Add to playlist…'));
+    fireEvent.input(await screen.findByLabelText('New playlist'), { target: { value: 'Whole' } });
+    fireEvent.submit(screen.getByLabelText('New playlist').closest('form')!);
+    await screen.findByText('Created Whole');
+    expect(plexCalls('POST').at(-1)?.args.url).toContain(encodeURIComponent(`/library/metadata/${tracks.map((t) => t.ratingKey).join(',')}`));
+    fireEvent.click(row('Record'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Album options' }));
+    state.fail = /al1\/children/;
+    fireEvent.click(menuItem('Add to playlist…'));
+    await screen.findByText('Could not load Record');
   });
 
   it('removes a track from the playlist and reports a failure', async () => {

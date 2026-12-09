@@ -130,6 +130,7 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
           query={gridQuery}
           onopen={(a) => nav.go(albumRoute(a))}
           onplay={(a) => void actions.playRoute(albumRoute(a))}
+          onmenu={(a, x, y, owner) => actions.albumMenu(albumRoute(a), x, y, owner)}
         />
       );
     case 'artist':

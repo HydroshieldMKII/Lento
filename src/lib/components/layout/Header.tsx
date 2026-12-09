@@ -33,7 +33,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
   const cfg = useApp((s) => s.cfg);
   const trail = useApp((s) => s.trail);
   const gridQuery = useApp((s) => s.gridQuery);
-  const plOpen = useApp((s) => s.menu?.owner === 'playlist-more');
+  const moreOpen = useApp((s) => s.menu?.owner === 'playlist-more' || s.menu?.owner === 'album-more');
   const { search, filter } = app.getState();
   const pl = playlistOf(route);
   const library = page === 'library';
@@ -58,11 +58,13 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
 
   const headerClass = [coverPath && 'hero', detail && 'has-cover', 'artist' in route && 'round'].filter(Boolean).join(' ');
 
-  const openPlaylistMenu = (e: MouseEvent<HTMLButtonElement>) => {
-    if (!pl) return;
+  const album = library && 'album' in route ? route : null;
+
+  const openMore = (e: MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
 
-    actions.playlistOptions(pl, r.left, r.bottom + 4);
+    if (pl) actions.playlistOptions(pl, r.left, r.bottom + 4);
+    else if (album) actions.albumMenu(album, r.left, r.bottom + 4, 'album-more');
   };
 
   return (
@@ -148,16 +150,16 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
                     </button>
                   </>
                 )}
-                {pl && !error && (
+                {(pl || album) && !error && (
                   <button
                     type="button"
                     className="icon-btn"
                     id="pl-more"
-                    aria-label="Playlist options"
-                    title="Playlist options"
+                    aria-label={pl ? 'Playlist options' : 'Album options'}
+                    title={pl ? 'Playlist options' : 'Album options'}
                     aria-haspopup="menu"
-                    aria-expanded={plOpen}
-                    onClick={plOpen ? actions.closeMenu : openPlaylistMenu}
+                    aria-expanded={moreOpen}
+                    onClick={moreOpen ? actions.closeMenu : openMore}
                   >
                     <Icon name="more" />
                   </button>

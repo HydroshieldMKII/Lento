@@ -231,8 +231,9 @@ input[type='range']:hover::-webkit-slider-thumb,
 }
 
 .settings {
-  max-width: 420px;
-  padding: 8px 16px;
+  max-width: 560px;
+  margin-inline: 16px;
+  padding-block: 8px;
 }
 .settings h2 {
   margin: 0 0 16px;
@@ -275,9 +276,8 @@ input[type='range']:hover::-webkit-slider-thumb,
     var(--bg);
 }
 .settings .sort-by {
-  display: block;
   height: 36px;
-  margin: 6px 0 0;
+  margin: 0;
 }
 .sort-by option {
   background: var(--bg);
@@ -321,13 +321,22 @@ input[type='range']:hover::-webkit-slider-thumb,
   gap: 8px;
 }
 .settings + .settings {
-  margin-top: 28px;
+  margin-top: 20px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
 }
-.settings .check {
+.settings .pref {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 400;
+}
+.settings .pref + .pref {
+  margin-top: 8px;
 }
 .settings .check input {
   display: grid;

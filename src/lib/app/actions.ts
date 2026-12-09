@@ -86,6 +86,21 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
       },
     });
 
+  const addAll = async (route: TrackRoute) => {
+    const cfg = app.getState().cfg;
+
+    if (!cfg) return;
+
+    try {
+      void editor.askAdd(await tracksOf(cfg, route));
+    } catch {
+      show(`Could not load ${titleOf(route)}`, 8000);
+    }
+  };
+
+  const albumMenu = (route: TrackRoute, x: number, y: number, owner: string) =>
+    app.setState({ menu: { owner, x, y, items: [{ label: 'Add to playlist…', run: () => void addAll(route) }] } });
+
   return {
     editor,
     toArtist,
@@ -94,6 +109,7 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
     enqueue,
     trackMenu,
     playlistMenu,
+    albumMenu,
 
     play: (list: Track[], index: number, shuffled: boolean) => {
       const playlist = playlistOf(app.getState().route);
