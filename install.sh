@@ -60,6 +60,17 @@ lib() {
   pkg-config --exists "$1" 2>/dev/null || missing="$missing $2"
 }
 
+fetch() {
+  for name in "$@"; do
+    if curl -fL --proto '=https' -o "$CACHE/$1" "$REPO/releases/latest/download/$name"; then
+      return
+    fi
+  done
+
+  echo "$1 is missing from the latest release. Run this script again with --build to build from source."
+  exit 1
+}
+
 linux() {
   if [ "$mode" = source ]; then
     pm=''
@@ -108,8 +119,7 @@ linux() {
   need flatpak flatpak
   need curl curl
   install_missing dnf apt-get pacman zypper
-  curl -fL --proto '=https' -o "$CACHE/Lento.flatpak" "$REPO/releases/latest/download/Lento.flatpak" ||
-    curl -fL --proto '=https' -o "$CACHE/Lento.flatpak" "$REPO/releases/latest/download/lento.flatpak"
+  fetch Lento.flatpak lento.flatpak
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
   if flatpak install --user -y "$CACHE/Lento.flatpak"; then
@@ -131,17 +141,13 @@ macos() {
     install_missing brew
     mkdir -p "$CACHE/mnt"
 
-    if curl -fL --proto '=https' -o "$CACHE/Lento-unsigned.dmg" "$REPO/releases/latest/download/Lento-unsigned.dmg" &&
-      hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento-unsigned.dmg" &&
-      rm -rf "$dest/Lento.app" &&
-      cp -R "$CACHE/mnt/Lento.app" "$dest/"; then
-      hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true
-      echo "Installed $dest/Lento.app"
-      return
-    fi
-
-    hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true
-    echo "No prebuilt app could be installed; building from source."
+    fetch Lento-unsigned.dmg
+    hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento-unsigned.dmg"
+    rm -rf "$dest/Lento.app"
+    cp -R "$CACHE/mnt/Lento.app" "$dest/"
+    hdiutil detach -quiet "$CACHE/mnt"
+    echo "Installed $dest/Lento.app"
+    return
   fi
 
   if ! xcode-select -p >/dev/null 2>&1; then
