@@ -16,7 +16,15 @@ pub static BLOCKING: LazyLock<reqwest::blocking::Client> =
     LazyLock::new(|| reqwest::blocking::Client::builder().connect_timeout(CONNECT).timeout(TIMEOUT).build().expect("HTTP client"));
 
 fn request(method: reqwest::Method, url: &str, token: &str) -> reqwest::RequestBuilder {
-    CLIENT.request(method, url).header("X-Plex-Token", token).header("X-Plex-Product", "Lento").header("X-Plex-Client-Identifier", "lento")
+    CLIENT
+        .request(method, url)
+        .header("X-Plex-Token", token)
+        .header("X-Plex-Product", "Lento")
+        .header("X-Plex-Client-Identifier", "lento")
+        .header("X-Plex-Session-Identifier", "lento")
+        .header("X-Plex-Device-Name", "Lento")
+        .header("X-Plex-Platform", std::env::consts::OS)
+        .header("X-Plex-Version", env!("CARGO_PKG_VERSION"))
 }
 
 fn unreachable(e: &reqwest::Error) -> String {

@@ -140,7 +140,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
   }
 
   return (
-    <div className="lyrics lyrics-note" role="status">
+    <div className={phase === 'loading' ? 'lyrics lyrics-note wait' : 'lyrics lyrics-note'} role="status">
       {phase === 'loading' && 'Loading lyrics…'}
       {phase === 'failed' && (
         <>

@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import { LABELS, routeKey, type Cfg, type Playlist, type Route, type Sort, type Track } from '../api';
 import { trackOf, type PlayerStore } from '../player/player';
-import { readPref, writePref } from '../prefs';
+import { readPref, writePref, type Theme } from '../prefs';
 import type { MenuItem } from '../ui';
 
 export type Root = keyof typeof LABELS;
@@ -28,6 +28,7 @@ export type AppState = {
   ask: Ask | null;
   notice: string;
   played: Record<string, number>;
+  theme: Theme;
   navId: number;
   navKind: 'open' | 'restore' | 'page';
   open: (r: Route) => void;
@@ -46,6 +47,7 @@ export type AppState = {
   sortBy: (s: Sort) => void;
   show: (text: string, ms?: number) => void;
   markPlayed: (key: string) => void;
+  setTheme: (theme: Theme) => void;
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -101,6 +103,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       ask: null,
       notice: '',
       played: readPref('played'),
+      theme: readPref('theme'),
       navId: 0,
       navKind: 'open',
 
@@ -163,6 +166,11 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
 
         set({ played });
         writePref('played', played);
+      },
+
+      setTheme: (theme) => {
+        set({ theme });
+        writePref('theme', theme);
       },
     };
   });

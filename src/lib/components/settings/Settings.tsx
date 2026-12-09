@@ -1,5 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { COPY, type Cfg } from '../../api';
+import { useApp, useAppStore } from '../../app/provider';
+import type { Theme } from '../../prefs';
 import AudioInfo from './AudioInfo';
 
 type Props = {
@@ -14,6 +16,8 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
   const [token, setToken] = useState(cfg?.token ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const theme = useApp((s) => s.theme);
+  const { setTheme } = useAppStore().getState();
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -54,6 +58,17 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
         <label className="check">
           <input type="checkbox" checked={showFormat} onChange={(e) => onformat(e.currentTarget.checked)} />
           Show audio format
+        </label>
+      </section>
+      <section className="settings" aria-labelledby="look-title">
+        <h2 id="look-title">Appearance</h2>
+        <label>
+          Theme
+          <select className="filter sort-by" value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+            <option value="auto">Automatic</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
         </label>
       </section>
       <AudioInfo />

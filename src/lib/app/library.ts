@@ -48,6 +48,7 @@ export function libraryQuery(r: Route, cfg: Cfg | null) {
     queryFn: () => (cfg && load ? load(cfg) : Promise.reject(new Error('nothing to load'))),
     enabled: Boolean(cfg && load),
     staleTime: freshFor(r),
+    ...('view' in r && r.view === 'history' && { refetchInterval: 30_000 }),
     ...('album' in r && r.card && { placeholderData: albumPlaceholder(r.card) }),
   });
 }

@@ -264,7 +264,7 @@ input[type='range']:hover::-webkit-slider-thumb,
   height: 34px;
   appearance: none;
 }
-.title-row .sort-by {
+.sort-by {
   width: auto;
   margin-left: auto;
   padding-right: 30px;
@@ -273,6 +273,11 @@ input[type='range']:hover::-webkit-slider-thumb,
     linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 15px center / 5px 5px no-repeat,
     linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 10px center / 5px 5px no-repeat,
     var(--bg);
+}
+.settings .sort-by {
+  display: block;
+  height: 36px;
+  margin: 6px 0 0;
 }
 .sort-by option {
   background: var(--bg);

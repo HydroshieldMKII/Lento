@@ -110,6 +110,10 @@ describe('App editing', () => {
     await screen.findByRole('heading', { name: 'Audio' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show audio format' }));
     expect(localStorage.getItem('fmt')).toBe('0');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'dark' } });
+    expect([document.documentElement.dataset.theme, localStorage.getItem('theme')]).toEqual(['dark', 'dark']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'auto' } });
+    expect(document.documentElement.dataset.theme).toBeUndefined();
     state.fail = /^\/$/;
     fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!);
     await screen.findByRole('alert');

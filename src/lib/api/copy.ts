@@ -4,7 +4,7 @@ export const COPY = {
   smart: ['This smart playlist is empty', 'Its rules match no tracks yet: edit them in Plex.'],
   playlist: ['This playlist is empty', 'Add tracks from Recently added or History: right-click a track, then Add to playlist.'],
   recent: ['Nothing added recently'],
-  history: ['Nothing played yet', 'Tracks you play past 90% show up here.'],
+  history: ['Nothing played yet', 'Tracks you play show up here.'],
   connect: ['Connect to your Plex server', 'Enter its address and your token to start.'],
   artists: ['No artists'],
   albums: ['No albums'],

@@ -1,13 +1,14 @@
 # Lento
 
-A minimal, bit-perfect desktop player for your Plex music library. It streams the original file,
-never a transcode, and opens the audio device at the file's own sample rate.
+A minimal, bit-perfect desktop player for your Plex music library.
 
-<p>
-  <img src="docs/screenshots/albums.png" width="32%" alt="Albums" />
-  <img src="docs/screenshots/playlist.png" width="32%" alt="A playlist" />
-  <img src="docs/screenshots/now-playing.png" width="32%" alt="Now playing, with lyrics" />
-</p>
+Browse your playlists, artists and albums, search the whole library, and queue up what plays next.
+
+![Albums](docs/screenshots/albums.png)
+
+![A playlist](docs/screenshots/playlist.png)
+
+![Now playing, with lyrics](docs/screenshots/now-playing.png)
 
 ## Install
 

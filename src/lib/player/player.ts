@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import { invoke } from '@tauri-apps/api/core';
-import { playOrder, reorder, scrobble, urlOf, type Cfg, type Playlist, type Repeat, type Status, type Track } from '../api';
+import { playOrder, reorder, timeline, urlOf, type Cfg, type Playlist, type PlayState, type Repeat, type Status, type Track } from '../api';
 import { pick } from '../prefs';
 
 export type Saved = { source: Track[]; fromLen: number; order: number[]; current: number; origin?: Playlist | null };
@@ -76,8 +76,21 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
   let sent = false;
   let asked = 0;
   let stopped = 0;
-  let scrobbled = false;
+  let counted = false;
+  let told: { t: Track; state: PlayState; ms: number; at: number } | null = null;
   let cmds = 0;
+
+  const tell = (t: Track, state: PlayState, ms: number) => {
+    const cfg = getCfg();
+
+    if (cfg && !counted) timeline(cfg, t, state, ms).catch(() => {});
+    told = state === 'stopped' ? null : { t, state, ms, at: Date.now() };
+  };
+
+  const ended = () => {
+    if (told) tell(told.t, 'stopped', told.ms);
+    counted = false;
+  };
 
   return createStore<PlayerState>()((set, get) => {
     const urls = (cfg: Cfg) => queueOf(get()).map((t) => urlOf(cfg, t));
@@ -98,7 +111,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         const cfg = getCfg();
 
         if (!cfg) return;
-        if (pos !== get().current || at === 0) scrobbled = false;
+        if (pos !== get().current || at === 0) ended();
         set((s) => ({ current: pos, status: { ...s.status, position: at }, pending: { index: pos, at } }));
         ++cmds;
         const list = sent ? null : urls(cfg);
@@ -160,7 +173,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
 
         const d = trackOf(get())?.duration;
 
-        scrobbled = Boolean(d && at > (d / 1000) * 0.9);
+        counted = Boolean(d && at > (d / 1000) * 0.9);
         get().setPaused(true);
       },
 
@@ -270,6 +283,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         ++asked;
         ++cmds;
         invoke('stop').catch(() => {});
+        ended();
         set({ source: [], from: [], order: [], current: null, origin: null, pending: null });
         sent = false;
       },
@@ -288,17 +302,16 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         const replay = !pending && s.index === current && s.position + 5 < status.position;
         const moved = s.index !== current || replay;
 
-        if (moved) scrobbled = false;
+        if (moved) ended();
         const changed = (Object.keys(s) as (keyof Status)[]).some((k) => s[k] !== status[k]);
 
         set({ pending: null, ...(moved && { current: s.index }), ...(changed && { status: s }) });
-        const cfg = getCfg();
         const t = trackOf(get());
+        const state = s.paused ? 'paused' : 'playing';
 
-        if (cfg && t?.duration && !scrobbled && s.position > (t.duration / 1000) * 0.9) {
-          scrobbled = true;
-          scrobble(cfg, t).catch(() => {});
-        }
+        if (!t || s.index == null) ended();
+        else if (told?.state !== state || (state === 'playing' && Date.now() - told.at >= 10_000)) tell(t, state, s.position * 1000);
+        else told.ms = s.position * 1000;
       },
     };
   });

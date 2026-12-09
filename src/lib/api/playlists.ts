@@ -12,4 +12,9 @@ export const removeFromPlaylist = (cfg: Cfg, p: Playlist, t: Track) => api(cfg, 
 export const renamePlaylist = (cfg: Cfg, p: Playlist, title: string) => api(cfg, `/playlists/${q(p.ratingKey)}?title=${q(title)}`, 'PUT');
 export const deletePlaylist = (cfg: Cfg, p: Playlist) => api(cfg, `/playlists/${q(p.ratingKey)}`, 'DELETE');
 
-export const scrobble = (cfg: Cfg, t: Track) => api(cfg, `/:/scrobble?key=${q(t.ratingKey)}&identifier=com.plexapp.plugins.library`);
+export type PlayState = 'playing' | 'paused' | 'stopped';
+export const timeline = (cfg: Cfg, t: Track, state: PlayState, ms: number) =>
+  api(
+    cfg,
+    `/:/timeline?ratingKey=${q(t.ratingKey)}&key=${q(`/library/metadata/${t.ratingKey}`)}&identifier=com.plexapp.plugins.library&state=${state}&time=${Math.round(ms)}&duration=${t.duration ?? 0}`,
+  );

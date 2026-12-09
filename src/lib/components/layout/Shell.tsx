@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { sortTracks, type CardSort, type Cfg } from '../../api';
 import { createActions } from '../../app/actions';
 import { SharedContext } from '../../app/context';
@@ -100,6 +100,7 @@ export default function Shell() {
   const menu = useApp((state) => state.menu);
   const ask = useApp((state) => state.ask);
   const notice = useApp((state) => state.notice);
+  const theme = useApp((state) => state.theme);
   const [toast, setToast] = useState('');
 
   if (notice && notice !== toast) setToast(notice);
@@ -110,6 +111,11 @@ export default function Shell() {
   useMouseBackForward(nav);
   useNoContextMenu();
   useEffect(() => writePref('fmt', showFormat), [showFormat]);
+
+  useLayoutEffect(() => {
+    if (theme === 'auto') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const result = library.result;
 

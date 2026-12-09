@@ -1,16 +1,8 @@
 .np-bg,
 .np,
 body.np-open footer {
-  --muted: #4a4a52;
-  --scrim: rgb(250 250 250 / 0.75);
-}
-@media (prefers-color-scheme: dark) {
-  .np-bg,
-  .np,
-  body.np-open footer {
-    --muted: #c4c4cc;
-    --scrim: rgb(15 15 17 / 0.75);
-  }
+  --muted: light-dark(#4a4a52, #c4c4cc);
+  --scrim: light-dark(rgb(250 250 250 / 0.75), rgb(15 15 17 / 0.75));
 }
 .np-bg {
   position: fixed;
@@ -260,6 +252,14 @@ body.np-open footer {
   gap: 8px;
   color: var(--muted);
   font-size: 15px;
+}
+.lyrics-note.wait {
+  animation: fade var(--medium) 0.4s backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-note.wait {
+    animation: fade 0s 0.4s backwards !important;
+  }
 }
 .np-queue .tracks {
   position: absolute;

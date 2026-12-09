@@ -20,12 +20,37 @@ const keys = (p: PlayerStore) =>
 
 const polled = (p: PlayerStore, s: Partial<Status>) => (inv.mockResolvedValueOnce(status(s)), p.getState().poll());
 
+const told = () =>
+  inv.mock.calls
+    .filter(([c]) => c === 'plex')
+    .map(([, a]) => new URL((a as { url: string }).url).searchParams)
+    .map((q) => `${q.get('ratingKey')} ${q.get('state')} ${q.get('time')}`);
+
 beforeEach(() => inv.mockReset().mockResolvedValue(undefined));
 
 describe('player', () => {
-  it('a resumed track is scrobbled once, counting the session before', async () => {
-    const scrobbles = () => inv.mock.calls.filter(([c, a]) => c === 'plex' && (a as { url: string }).url.includes('/:/scrobble')).length;
+  it('reports playback to the server: at the start, every 10 s, on pause, and stopped when the track changes', async () => {
+    const p = make();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
 
+    inv.mockResolvedValue(null);
+    await p.getState().play(list(2), 0, false);
+    await polled(p, { index: 0, position: 1 });
+    await polled(p, { index: 0, position: 2 });
+    clock.mockReturnValue(10_000);
+    await polled(p, { index: 0, position: 11 });
+    await polled(p, { index: 0, position: 12, paused: true });
+    clock.mockReturnValue(30_000);
+    await polled(p, { index: 0, position: 12, paused: true });
+    await polled(p, { index: 0, position: 199.5 });
+    await polled(p, { index: 1, position: 0.2 });
+    p.getState().clear();
+    expect(told()).toEqual(['0 playing 1000', '0 playing 11000', '0 paused 12000', '0 playing 199500', '0 stopped 199500', '1 playing 200', '1 stopped 200']);
+    expect(inv.mock.calls.find(([c]) => c === 'plex')?.[1]).toMatchObject({ url: expect.stringContaining('key=%2Flibrary%2Fmetadata%2F0&') as string });
+    clock.mockRestore();
+  });
+
+  it('a track resumed past 90% was counted by the session before, and is not reported again', async () => {
     inv.mockResolvedValue(null);
 
     for (const [at, n] of [
@@ -38,7 +63,7 @@ describe('player', () => {
       p.getState().resume({ source: list(1), fromLen: 1, order: [0], current: 0 }, at);
       p.getState().setPaused(false);
       await polled(p, { index: 0, position: 191 });
-      expect(scrobbles()).toBe(n);
+      expect(told()).toHaveLength(n);
     }
   });
 
@@ -198,18 +223,15 @@ describe('player', () => {
     expect(p.getState().status.paused).toBe(true);
   });
 
-  it('a track played again from the start is scrobbled again', async () => {
+  it('a track played again from the start is reported as a new play', async () => {
     const p = make();
 
     inv.mockResolvedValue(null);
     await p.getState().play(list(2), 0, false);
-    const scrobbles = () => inv.mock.calls.filter(([c, a]) => c === 'plex' && (a as { url: string }).url.includes('/:/scrobble')).length;
-
     await polled(p, { index: 0, position: 190 });
     await p.getState().seek(0);
     await polled(p, { index: 0, position: 1 });
-    await polled(p, { index: 0, position: 190 });
-    expect(scrobbles()).toBe(2);
+    expect(told()).toEqual(['0 playing 190000', '0 stopped 190000', '0 playing 1000']);
   });
 
   it('clear stops and empties, and drops a card Play in flight', async () => {
