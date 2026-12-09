@@ -55,7 +55,7 @@ function useBackdrop(art: string | undefined) {
 
     const show = (next: HTMLCanvasElement | null) => {
       if (stale) return;
-      const fade = soft.current && next && !reduced() ? over.current : null;
+      const fade = soft.current && next && !reduced() && backdrop.width > 0 && backdrop.height > 0 ? over.current : null;
 
       if (fade) {
         fade.width = backdrop.width;

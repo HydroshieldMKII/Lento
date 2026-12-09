@@ -284,7 +284,17 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         ++cmds;
         invoke('stop').catch(() => {});
         ended();
-        set({ source: [], from: [], order: [], current: null, origin: null, pending: null });
+
+        set((s) => ({
+          source: [],
+          from: [],
+          order: [],
+          current: null,
+          origin: null,
+          pending: null,
+          status: { ...s.status, index: null, position: 0, rate: 0, error: null, busy: false, ended: false },
+        }));
+
         sent = false;
       },
 

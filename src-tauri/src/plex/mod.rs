@@ -26,8 +26,9 @@ pub fn set_client_id(id: String) {
 pub fn load_client_id(dir: &Path) -> String {
     let file = dir.join("client-id");
     let saved = std::fs::read_to_string(&file).unwrap_or_default();
-    if !saved.trim().is_empty() {
-        return saved.trim().to_string();
+    let saved = saved.trim();
+    if saved.len() == 32 && saved.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return saved.to_string();
     }
     let random = || std::collections::hash_map::RandomState::new().build_hasher().finish();
     let id = format!("{:016x}{:016x}", random(), random());
@@ -94,6 +95,10 @@ mod tests {
         let fresh = load_client_id(&b);
         assert_eq!(fresh.len(), 32);
         assert_eq!(load_client_id(&b), fresh);
+        std::fs::write(b.join("client-id"), "not an id\u{7}").unwrap();
+        let replaced = load_client_id(&b);
+        assert!(replaced.len() == 32 && replaced.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(load_client_id(&b), replaced);
         std::fs::remove_dir_all(root).unwrap();
     }
 

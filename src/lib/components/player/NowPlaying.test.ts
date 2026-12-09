@@ -128,6 +128,14 @@ describe('NowPlaying backdrop', () => {
       expect(fades(spy, container)).toHaveLength(0);
     });
 
+    it('does not fade when the backdrop has no size', async () => {
+      vi.stubGlobal('innerWidth', 0);
+      const { spy, container } = await change(track('1'), track('2', { parentThumb: '/other' }));
+
+      vi.unstubAllGlobals();
+      expect(fades(spy, container)).toHaveLength(0);
+    });
+
     it('does not fade under reduced motion', async () => {
       flags.still = true;
       const { spy, container } = await change(track('1'), track('2', { parentThumb: '/other' }));

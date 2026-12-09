@@ -255,6 +255,15 @@ describe('player', () => {
     expect([queueOf(p.getState()).length, p.getState().current, inv.mock.calls.some(([c]) => c === 'stop')]).toEqual([0, null, true]);
   });
 
+  it('clear forgets the last status', async () => {
+    const p = make();
+
+    await p.getState().play(list(1), 0, false);
+    await polled(p, { index: 0, position: 50, error: 'boom' });
+    p.getState().clear();
+    expect([p.getState().status.error, p.getState().status.position]).toEqual([null, 0]);
+  });
+
   it('sends the media track again when the server changes', () => {
     const p = make();
     const app = createAppStore({ url: 'http://s', token: 't' }, p);

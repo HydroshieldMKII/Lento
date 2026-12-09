@@ -38,7 +38,7 @@ export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean
 
     const arrow = mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
 
-    if (!typing && !e.altKey && (arrow || (!mod && !e.repeat && e.key.toLowerCase() === 'm'))) {
+    if (!typing && !(target instanceof HTMLSelectElement) && !e.altKey && (arrow || (!mod && !e.repeat && e.key.toLowerCase() === 'm'))) {
       if (arrow) nav.setVolume(nav.volume + (e.key === 'ArrowUp' ? 5 : -5));
       else nav.toggleMute();
       e.preventDefault();
