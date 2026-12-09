@@ -13,7 +13,7 @@ jobs:
   backend:
     uses: ./.github/workflows/backend.yml
 
-  build:
+  flatpak:
     needs: [frontend, backend]
     runs-on: ubuntu-26.04
     container:
@@ -57,7 +57,7 @@ jobs:
           path: Lento-unsigned.dmg
 
   release:
-    needs: [build, macos]
+    needs: [flatpak, macos]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
