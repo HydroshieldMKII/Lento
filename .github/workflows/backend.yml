@@ -1,6 +1,7 @@
 name: Backend
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-${{ github.ref }}
+  group: ${{ github.workflow }}-backend-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -1,6 +1,7 @@
 name: Frontend
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:
@@ -33,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: frontend-${{ github.ref }}
+  group: ${{ github.workflow }}-frontend-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
