@@ -1,5 +1,6 @@
 #!/bin/sh
-# Run as yourself: sudo is used only, after asking, to install missing packages.
+# Installer for Lento, a simple and fast music player for Linux and macOS.
+# Source: https://github.com/HydroshieldMKII/Lento/blob/main/install.sh
 set -eu
 
 REPO=https://github.com/HydroshieldMKII/Lento
