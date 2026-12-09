@@ -36,7 +36,3 @@ Or download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/L
 | / | Open search |
 | Menu key or right click | Track and playlist options |
 | Esc | Close Now playing, the queue or a menu |
-
----
-
-[Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
