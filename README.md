@@ -20,9 +20,6 @@ curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.
 Or download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/Lento/releases) and run
 `flatpak install --user lento.flatpak`.
 
-On first launch, enter your server address (`http://<server-ip>:32400`) and your
-[Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
-
 ## Keyboard
 
 | Key | Action |
