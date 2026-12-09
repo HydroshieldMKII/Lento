@@ -289,7 +289,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
       },
 
       poll: async () => {
-        if (!sent && get().current != null) return;
+        if (get().current == null || !sent) return;
         const issued = cmds;
         const s = await invoke<Status>('status');
 

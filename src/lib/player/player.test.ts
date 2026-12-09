@@ -29,6 +29,14 @@ const told = () =>
 beforeEach(() => inv.mockReset().mockResolvedValue(undefined));
 
 describe('player', () => {
+  it('does not ask for status with nothing queued', async () => {
+    const p = make();
+
+    inv.mockClear();
+    await p.getState().poll();
+    expect(inv.mock.calls.some(([c]) => c === 'status')).toBe(false);
+  });
+
   it('reports playback to the server: at the start, every 10 s, on pause, and stopped when the track changes', async () => {
     const p = make();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
