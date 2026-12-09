@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
-import { usePlayer, usePlayerStore } from '../../app/provider';
+import { useApp, usePlayer, usePlayerStore } from '../../app/provider';
 import { trackOf } from '../../player/player';
 import { readPref, writePref } from '../../prefs';
 
@@ -37,9 +37,18 @@ export default function AudioInfo() {
   }, []);
 
   const rate = usePlayer((s) => s.status.rate);
-  const track = usePlayer(trackOf);
-  const codec = (track?.Media?.[0]?.audioCodec ?? '').toUpperCase();
-  const file = track && rate ? `${codec} · ${khz(rate)}` : 'Nothing playing';
+  const media = usePlayer(trackOf)?.Media?.[0];
+  const volume = useApp((s) => (s.muted ? 0 : s.volume));
+  const depth = media?.Part?.[0]?.Stream?.find((x) => x.streamType === 2)?.bitDepth;
+
+  const source = [
+    media?.audioCodec?.toUpperCase(),
+    khz(rate),
+    depth && `${depth}-bit`,
+    media?.audioChannels && `${media.audioChannels} ch`,
+    media?.bitrate && `${media.bitrate} kbps`,
+  ];
+
   const out = info?.output;
   const hardware = info?.hardware ?? [];
   const matching = info?.rate_matching ?? [];
@@ -50,11 +59,7 @@ export default function AudioInfo() {
     player.getState().setDevice(v || null);
   };
 
-  const match = (hz: number) => {
-    if (!rate) return '';
-
-    return hz === rate ? ' · matches the file' : ' · differs from the file';
-  };
+  const off = [...new Set(hardware.filter((h) => h.rate !== rate).map((h) => `${khz(rate)} → ${khz(h.rate)} on ${h.name}`))];
 
   return (
     <section className="settings audio-info" aria-labelledby="audio-title">
@@ -72,20 +77,28 @@ export default function AudioInfo() {
         </select>
       </label>
       <dl>
-        <dt>File</dt>
-        <dd>{file}</dd>
+        <dt>Source</dt>
+        <dd>{media && rate ? source.filter(Boolean).join(' · ') : 'Nothing playing'}</dd>
         <dt>Lento output</dt>
-        <dd>{out ? `${khz(out.rate)} · ${out.channels} ch · 32-bit float · ${out.host} · ${out.device}` : 'Closed'}</dd>
+        <dd>{out ? `${khz(out.rate)} · 32-bit float · ${out.channels} ch · ${out.host} · ${out.device}` : 'Closed'}</dd>
         <dt>Hardware</dt>
         {hardware.length ? (
           hardware.map((h, i) => (
             <dd key={i}>
-              {h.name}: {khz(h.rate)} · {h.format} · {h.channels} ch{match(h.rate)}
+              {h.name}: {khz(h.rate)} · {h.format} · {h.channels} ch
             </dd>
           ))
         ) : (
           <dd>No running device reported</dd>
         )}
+        {rate > 0 && hardware.length > 0 && (
+          <>
+            <dt>Resampling</dt>
+            {off.length ? off.map((o) => <dd key={o}>By the system: {o}</dd>) : <dd>None, the hardware runs at the source rate</dd>}
+          </>
+        )}
+        <dt>Volume</dt>
+        <dd>{volume === 100 ? '100% · samples unchanged' : `${volume}% · scaled in software`}</dd>
         <dt>Rate matching</dt>
         {matching.length ? (
           matching.map((r) => (

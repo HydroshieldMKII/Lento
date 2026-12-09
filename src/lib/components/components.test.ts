@@ -268,14 +268,17 @@ describe('AudioInfo', () => {
     });
 
     mount(store);
-    await screen.findByText(/USB · DAC: 96 kHz · S24_3LE · 2 ch · matches the file/);
-    expect(screen.getByText(/HDMI: 48 kHz · S16_LE · 2 ch · differs from the file/)).toBeTruthy();
-    expect(screen.getByText('96 kHz · 2 ch · 32-bit float · ALSA · default')).toBeTruthy();
+    await screen.findByText('USB · DAC: 96 kHz · S24_3LE · 2 ch');
+    expect(screen.getByText('HDMI: 48 kHz · S16_LE · 2 ch')).toBeTruthy();
+    expect(screen.getByText('By the system: 96 kHz → 48 kHz on HDMI')).toBeTruthy();
+    expect(screen.getByText('96 kHz · 32-bit float · 2 ch · ALSA · default')).toBeTruthy();
+    expect(screen.getByText('100% · samples unchanged')).toBeTruthy();
     expect(screen.getByText('PULSE_PROP=node.force-rate=0')).toBeTruthy();
     setRate(store, 0);
     vi.mocked(invoke).mockResolvedValue({ output: null, hardware: [], rate_matching: [] });
     await waitFor(() => expect(screen.getByText('No running device reported')).toBeTruthy(), { timeout: 2000 });
     expect(screen.getByText('Not set')).toBeTruthy();
+    expect(screen.queryByText('Resampling')).toBeNull();
   });
 
   it('lists two running substreams of one device', async () => {

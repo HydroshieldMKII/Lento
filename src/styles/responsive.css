@@ -305,7 +305,7 @@ header.round .head-main > .art {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 6px 16px;
-  margin: 12px 0 0;
+  margin: 20px 0 0;
   font-size: 13px;
 }
 .audio-info dt {

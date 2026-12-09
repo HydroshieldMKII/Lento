@@ -19,7 +19,12 @@ export type Track = {
   grandparentThumb?: string;
   Media?: {
     audioCodec?: string;
-    Part?: { key: string; Stream?: { streamType: number; key?: string; timed?: boolean | number | string; codec?: string; format?: string }[] }[];
+    audioChannels?: number;
+    bitrate?: number;
+    Part?: {
+      key: string;
+      Stream?: { streamType: number; key?: string; timed?: boolean | number | string; codec?: string; format?: string; bitDepth?: number }[];
+    }[];
   }[];
 };
 export type Playlist = {
