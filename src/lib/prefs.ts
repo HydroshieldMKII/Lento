@@ -35,6 +35,7 @@ const table = {
     },
     format: String,
   }),
+  device: def<string>({ parse: (raw) => raw ?? '', format: String }),
   fmt: flag(true),
   shuffle: flag(false),
   repeat: def<Repeat>({ parse: (raw) => (raw === 'all' || raw === 'one' ? raw : 'off'), format: String }),

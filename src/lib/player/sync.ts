@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect } from 'react';
 import { useAppStore, usePlayerStore } from '../app/provider';
 import { mediaControls } from './media';
+import { readPref } from '../prefs';
 import { persistPlayer } from './persist';
 
 export function usePlayerSync() {
@@ -10,6 +11,10 @@ export function usePlayerSync() {
 
   useEffect(() => {
     invoke('stop').catch(() => {});
+
+    const device = readPref('device');
+
+    if (device) invoke('set_output_device', { id: device }).catch(() => {});
 
     const id = setInterval(
       () =>

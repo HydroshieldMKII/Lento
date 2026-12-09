@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import { usePlayer } from '../../app/provider';
 import { trackOf } from '../../player/player';
+import { readPref, writePref } from '../../prefs';
 
 type Info = {
   output: { host: string; device: string; rate: number; channels: number } | null;
@@ -9,10 +10,21 @@ type Info = {
   rate_matching: string[];
 };
 
+type Device = { id: string; name: string };
+
 const khz = (hz: number) => `${hz / 1000} kHz`;
 
 export default function AudioInfo() {
   const [info, setInfo] = useState<Info | null>(null);
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [device, setDevice] = useState(readPref('device'));
+
+  useEffect(() => {
+    invoke<Device[]>('audio_devices').then(
+      (d) => setDevices(Array.isArray(d) ? d : []),
+      () => {},
+    );
+  }, []);
 
   useEffect(() => {
     const read = () => invoke<Info>('audio_info').then(setInfo, () => {});
@@ -31,6 +43,12 @@ export default function AudioInfo() {
   const hardware = info?.hardware ?? [];
   const matching = info?.rate_matching ?? [];
 
+  const pick = (v: string) => {
+    setDevice(v);
+    writePref('device', v);
+    void invoke('set_output_device', { id: v || null });
+  };
+
   const match = (hz: number) => {
     if (!rate) return '';
 
@@ -40,6 +58,18 @@ export default function AudioInfo() {
   return (
     <section className="settings audio-info" aria-labelledby="audio-title">
       <h2 id="audio-title">Audio</h2>
+      <label className="pref">
+        Output device
+        <select className="filter sort-by" value={device} onChange={(e) => pick(e.target.value)}>
+          <option value="">System default</option>
+          {device && !devices.some((d) => d.id === device) && <option value={device}>{device} (unavailable)</option>}
+          {devices.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <dl>
         <dt>File</dt>
         <dd>{file}</dd>
