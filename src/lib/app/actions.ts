@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import type { QueryClient } from '@tanstack/react-query';
 import { api, forgetServer, routeKey, tracksOf, type Cfg, type Playlist, type Route, type Track } from '../api';
 import { queueOf, type PlayerStore } from '../player/player';
@@ -152,6 +153,7 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
       forgetServer();
       forgetLibrary(client);
       writePref('cfg', next);
+      invoke('token_save', { token: next.token }).catch(() => {});
       if (page !== 'settings') app.getState().open(route);
       else app.getState().nav('playlists');
 

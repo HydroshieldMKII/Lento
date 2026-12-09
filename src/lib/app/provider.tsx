@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
-import { readPref } from '../prefs';
+import { invoke } from '@tauri-apps/api/core';
+import { readCfg, readPref, writePref } from '../prefs';
 import { restorePlayer } from '../player/persist';
 import { createPlayerStore, type PlayerState, type PlayerStore } from '../player/player';
 import { createQueryClient, persistLibrary } from './library';
@@ -16,7 +17,12 @@ function createStores(store?: PlayerStore) {
   const client = createQueryClient();
 
   persistLibrary(client);
-  const cfg = readPref('cfg');
+  const cfg = readCfg();
+  const stored = readPref('cfg');
+
+  if (stored?.token && window.__lentoToken === stored.token) writePref('cfg', { url: stored.url, token: '' });
+  else if (stored?.token) invoke('token_save', { token: stored.token }).catch(() => {});
+
   const player = store ?? createPlayerStore(() => app.getState().cfg);
   const app = createAppStore(cfg, player);
 

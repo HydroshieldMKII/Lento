@@ -75,4 +75,11 @@ export const writePref = <K extends Key>(key: K, value: Parameters<Table[K]['for
   else keep(key, text, d.max);
 };
 
+export function readCfg(): Cfg | null {
+  const c = readPref('cfg');
+  const token = c?.token || window.__lentoToken;
+
+  return c?.url && token ? { url: c.url, token } : null;
+}
+
 export const clearPref = (key: Key) => localStorage.removeItem(key);

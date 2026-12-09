@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { COPY, type Cfg } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
-import type { Theme } from '../../prefs';
+import { readPref, type Theme } from '../../prefs';
 import AudioInfo from './AudioInfo';
 import SignIn from './SignIn';
 
@@ -13,7 +13,7 @@ type Props = {
 };
 
 export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
-  const [url, setUrl] = useState(cfg?.url ?? '');
+  const [url, setUrl] = useState(cfg?.url ?? readPref('cfg')?.url ?? '');
   const [token, setToken] = useState(cfg?.token ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
