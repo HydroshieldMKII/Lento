@@ -50,8 +50,14 @@ linux() {
   install_missing dnf apt-get pacman zypper
   curl -fL --proto '=https' -o "$CACHE/lento.flatpak" "$REPO/releases/latest/download/lento.flatpak"
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-  flatpak install --user -y "$CACHE/lento.flatpak"
-  echo "Installed. Start Lento from your applications, or run: flatpak run io.github.hydroshieldmkii.Lento"
+
+  if flatpak install --user -y "$CACHE/lento.flatpak"; then
+    echo "Installed. Start Lento from your applications, or run: flatpak run io.github.hydroshieldmkii.Lento"
+  elif LC_ALL=C flatpak install --user -y "$CACHE/lento.flatpak" 2>&1 | grep -q 'already installed'; then
+    echo "Lento is already up to date."
+  else
+    exit 1
+  fi
 }
 
 macos() {

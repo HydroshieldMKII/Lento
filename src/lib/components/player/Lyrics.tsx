@@ -110,7 +110,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
       >
         {lines.map((l, i) => {
           const gap = lyrics.timed ? gapAfter(lines, i) : 0;
-          const lit = i === now ? Math.floor(((position - (l.at ?? 0)) / gap) * 3) + 1 : 3;
+          const done = i === now ? (position + 0.5 - (l.at ?? 0)) / gap : Number(i < now);
 
           return (
             <li
@@ -122,9 +122,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
               {gap >= GAP ? (
                 <span className="dots" aria-hidden="true">
                   {[0, 1, 2].map((k) => (
-                    <i key={k} className={k < lit ? 'on' : undefined}>
-                      •
-                    </i>
+                    <i key={k} style={{ '--p': Math.min(1, Math.max(0, done * 3 - k)) } as CSSProperties}></i>
                   ))}
                 </span>
               ) : lyrics.timed && l.at != null && l.text ? (

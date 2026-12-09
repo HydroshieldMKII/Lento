@@ -209,7 +209,7 @@ describe('Lyrics', () => {
     await screen.findByText('No lyrics for this track');
   });
 
-  it('shows dots that fill up during an intro or a long gap, and none for a short one', async () => {
+  it('fills three dots in turn during an intro or a long gap, and shows none for a short one', async () => {
     const t = track('1');
     const words = '[00:08.00]one\n[00:10.00]\n[00:22.00]two\n[00:23.00]\n[00:25.00]three';
 
@@ -223,13 +223,13 @@ describe('Lyrics', () => {
         createElement(SharedContext, { value: shared }, createElement(Lyrics, { track: t, position, onseek: () => {} })),
       );
 
-    const lit = () => [...document.querySelectorAll('.dots')].map((d) => d.querySelectorAll('.on').length);
+    const fill = () => [...document.querySelectorAll<HTMLElement>('.dots i')].map((d) => Number(d.style.getPropertyValue('--p')));
     const view = render(ui(0));
 
     await screen.findByText('one');
-    expect(lit()).toEqual([1, 3]);
+    expect(fill()).toEqual([0.1875, 0, 0, 0, 0, 0]);
     view.rerender(ui(15));
-    expect(lit()).toEqual([3, 2]);
+    expect(fill()).toEqual([1, 1, 1, 1, 0.375, 0]);
   });
 
   it('scrolls back to the top when the position returns before the first line', async () => {
