@@ -42,32 +42,35 @@ function paint(backdrop: HTMLCanvasElement, soft: HTMLCanvasElement | null) {
 function useBackdrop(art: string | undefined) {
   const { served } = useShared();
   const ref = useRef<HTMLCanvasElement>(null);
+  const soft = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const backdrop = ref.current;
 
     if (!backdrop) return;
-    let soft: HTMLCanvasElement | null = null;
-    const repaint = () => paint(backdrop, soft);
-
-    addEventListener('resize', repaint);
-    repaint();
-    if (!served || !art) return () => removeEventListener('resize', repaint);
-    const img = new Image();
+    const repaint = () => paint(backdrop, soft.current);
     let stale = false;
 
-    img.src = coverSrc(served, art, 104);
-
-    const draw = () => {
-      if (stale || !img.naturalWidth) return;
-      soft = shrink(shrink(shrink(img, 16), 48), 160);
+    const show = (next: HTMLCanvasElement | null) => {
+      if (stale) return;
+      soft.current = next;
       repaint();
     };
 
-    img
-      .decode()
-      .then(draw, draw)
-      .catch(() => {});
+    addEventListener('resize', repaint);
+
+    if (served && art) {
+      const img = new Image();
+      const draw = () => show(img.naturalWidth ? shrink(shrink(shrink(img, 16), 48), 160) : null);
+
+      repaint();
+      img.src = coverSrc(served, art, 104);
+
+      img
+        .decode()
+        .then(draw, draw)
+        .catch(() => {});
+    } else show(null);
 
     return () => {
       stale = true;

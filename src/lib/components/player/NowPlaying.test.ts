@@ -74,4 +74,15 @@ describe('NowPlaying backdrop', () => {
     await act(async () => images[0]!.decoded());
     expect(ink.get(backdrop)).not.toBe(true);
   });
+
+  it('keeps the previous cover until the next one is decoded', async () => {
+    const { container, rerender } = render(ui(track('1')));
+    const backdrop = container.querySelector<HTMLCanvasElement>('.np-bg canvas')!;
+
+    await act(async () => images[0]!.decoded());
+    rerender(ui(track('2', { parentThumb: '/other' })));
+    expect(ink.get(backdrop)).toBe(true);
+    await act(async () => images[1]!.decoded());
+    expect(ink.get(backdrop)).toBe(true);
+  });
 });
