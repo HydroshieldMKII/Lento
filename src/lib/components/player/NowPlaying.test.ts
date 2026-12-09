@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { serve, track } from '../../../test/plex';
@@ -10,7 +10,7 @@ import NowPlaying from './NowPlaying';
 
 const cfg = { url: 'http://plex', token: 't' };
 const shared = { served: cfg, cfg };
-const images: { onload: (() => void) | null }[] = [];
+const images: { decoded: () => void }[] = [];
 const ink = new Map<HTMLCanvasElement, boolean>();
 
 beforeEach(() => {
@@ -21,8 +21,9 @@ beforeEach(() => {
   vi.stubGlobal(
     'Image',
     class {
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
+      naturalWidth = 104;
+      decoded = () => {};
+      decode = () => new Promise<void>((done) => (this.decoded = done));
       constructor() {
         images.push(this);
       }
@@ -54,22 +55,23 @@ const ui = (t: ReturnType<typeof track>) =>
   );
 
 describe('NowPlaying backdrop', () => {
-  it('is cleared when the next track has no cover, even if resizing does not clear the bitmap', () => {
+  it('is drawn once the cover is decoded, and cleared when the next track has no cover', async () => {
     const { container, rerender } = render(ui(track('1')));
     const backdrop = container.querySelector<HTMLCanvasElement>('.np-bg canvas')!;
 
-    images[0]!.onload?.();
+    expect(ink.get(backdrop)).toBe(false);
+    await act(async () => images[0]!.decoded());
     expect(ink.get(backdrop)).toBe(true);
     rerender(ui(track('2', { parentThumb: undefined })));
     expect(ink.get(backdrop)).toBe(false);
   });
 
-  it('ignores a cover that finishes loading after the track changed', () => {
+  it('ignores a cover that finishes decoding after the track changed', async () => {
     const { container, rerender } = render(ui(track('1')));
     const backdrop = container.querySelector<HTMLCanvasElement>('.np-bg canvas')!;
 
     rerender(ui(track('2', { parentThumb: undefined })));
-    images[0]!.onload?.();
+    await act(async () => images[0]!.decoded());
     expect(ink.get(backdrop)).not.toBe(true);
   });
 });

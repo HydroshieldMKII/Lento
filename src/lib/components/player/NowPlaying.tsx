@@ -54,21 +54,23 @@ function useBackdrop(art: string | undefined) {
     repaint();
     if (!served || !art) return () => removeEventListener('resize', repaint);
     const img = new Image();
+    let stale = false;
 
-    img.onload = () => {
+    img.src = coverSrc(served, art, 104);
+
+    const draw = () => {
+      if (stale || !img.naturalWidth) return;
       soft = shrink(shrink(shrink(img, 16), 48), 160);
       repaint();
     };
 
-    img.onerror = () => {
-      soft = null;
-      repaint();
-    };
-
-    img.src = coverSrc(served, art, 104);
+    img
+      .decode()
+      .then(draw, draw)
+      .catch(() => {});
 
     return () => {
-      img.onload = img.onerror = null;
+      stale = true;
       removeEventListener('resize', repaint);
     };
   }, [served, art]);

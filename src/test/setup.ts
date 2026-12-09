@@ -18,6 +18,8 @@ Element.prototype.scrollIntoView = function () {};
 
 document.elementFromPoint = () => null;
 
+HTMLImageElement.prototype.decode = () => new Promise(() => {});
+
 HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
   this.open = true;
 };
