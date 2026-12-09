@@ -1,5 +1,6 @@
 pub mod art;
 pub mod proxy;
+pub mod secret;
 pub mod signin;
 
 use std::hash::{BuildHasher, Hasher};

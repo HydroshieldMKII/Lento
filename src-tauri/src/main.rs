@@ -55,7 +55,12 @@ fn audio_info(p: State<'_, Player>) -> player::AudioInfo {
 
 fn main() {
     player::follow_file_rate();
-    build(tauri::Builder::default(), Player::new())
+    let builder = match plex::secret::load() {
+        Some(t) => tauri::Builder::default()
+            .append_invoke_initialization_script(format!("window.__lentoToken={};", serde_json::to_string(&t).unwrap())),
+        None => tauri::Builder::default(),
+    };
+    build(builder, Player::new())
         .setup(|app| {
             app.manage(media::start(app.handle()));
             plex::prune_art(app.handle());
@@ -80,6 +85,7 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
             plex::art::set_server,
             plex::signin::signin_start,
             plex::signin::signin_check,
+            plex::secret::token_save,
             play,
             queue,
             repeat,
