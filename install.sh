@@ -118,9 +118,9 @@ linux() {
   fetch Lento.flatpak
   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
-  if flatpak install --user -y "$CACHE/Lento.flatpak"; then
+  if flatpak install --user -y --noninteractive "$CACHE/Lento.flatpak"; then
     echo "Installed. Start Lento from your applications, or run: flatpak run io.github.hydroshieldmkii.Lento"
-  elif LC_ALL=C flatpak install --user -y "$CACHE/Lento.flatpak" 2>&1 | grep -q 'already installed'; then
+  elif LC_ALL=C flatpak install --user -y --noninteractive "$CACHE/Lento.flatpak" 2>&1 | grep -q 'already installed'; then
     echo "Lento is already up to date."
   else
     exit 1
