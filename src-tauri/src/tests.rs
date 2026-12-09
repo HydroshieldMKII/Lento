@@ -49,6 +49,8 @@ fn the_page_drives_the_player_with_the_argument_names_it_sends() {
     assert_eq!(status["error"], "track not in queue");
     let info = call(&w, "audio_info", json!({})).unwrap();
     assert!(info["output"].is_null() && info["hardware"].is_array() && info["rate_matching"].is_array());
+    call(&w, "set_output_device", json!({ "id": null })).unwrap();
+    assert!(call(&w, "audio_devices", json!({})).unwrap().is_array());
     assert!(call(&w, "pause", json!({})).is_err(), "a missing argument is refused");
 }
 

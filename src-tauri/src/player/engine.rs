@@ -98,6 +98,7 @@ impl Engine {
                 }
             }
             Some(Cmd::Play { urls, index, at }) => self.restart(urls, index, at),
+            Some(Cmd::Device(id)) => self.set_device(id),
             Some(Cmd::Stop) => {
                 self.reset();
                 self.out = None;
@@ -121,7 +122,7 @@ impl Engine {
     }
 
     fn crashed(&mut self) {
-        for m in [&self.sh.error, &self.sh.lost] {
+        for m in [&self.sh.error, &self.sh.lost, &self.sh.device] {
             m.clear_poison();
         }
         self.sh.marks.clear_poison();
@@ -157,6 +158,23 @@ impl Engine {
         self.reset();
         let r = self.open(index, at);
         self.report(r);
+    }
+
+    fn set_device(&mut self, id: Option<String>) {
+        let mut device = self.sh.device.lock().unwrap();
+        if *device == id {
+            return;
+        }
+        *device = id;
+        drop(device);
+        if self.out.is_some() {
+            let heard = self.heard();
+            self.reset();
+            self.out = None;
+            if let Some((index, at)) = heard {
+                self.restart(None, index, at);
+            }
+        }
     }
 
     fn take(&self, c: Cmd) -> Cmd {

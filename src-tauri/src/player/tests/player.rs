@@ -1,5 +1,5 @@
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -209,6 +209,33 @@ fn a_queue_edit_keeps_the_playing_track_and_a_change_restarts() {
     p.send(Cmd::Queue { urls: vec![urls[1].clone()], index: 0, at: 1.0 });
     until("the restart", || !p.status().busy && p.status().index == Some(0));
     assert!((p.status().position - 1.0).abs() < 0.01, "another track starts where asked");
+}
+
+#[test]
+fn changing_the_device_reopens_the_output_where_it_was() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let urls = serve_files(vec![silence(8_000, 60.0)]);
+    let p = Player::with_output(|sh, r, c| {
+        OPENS.fetch_add(1, SeqCst);
+        Ok(fake_device(sh, r, c))
+    });
+    play(&p, &urls, 0, 0.0);
+    until("a second into the track", || p.status().position > 1.0);
+    p.set_paused(true);
+    until("the pause to hold", || {
+        let at = p.sh.played.load(Relaxed);
+        thread::sleep(Duration::from_millis(20));
+        p.sh.played.load(Relaxed) == at
+    });
+    let before = p.status();
+    p.send(Cmd::Device(Some("x".into())));
+    until("the reopen", || !p.status().busy);
+    let after = p.status();
+    assert_eq!((OPENS.load(SeqCst), after.index), (2, before.index));
+    assert!((after.position - before.position).abs() < 0.5, "{} then {}", before.position, after.position);
+    p.send(Cmd::Device(Some("x".into())));
+    until("the same device", || !p.status().busy);
+    assert_eq!(OPENS.load(SeqCst), 2, "the device in use is kept");
 }
 
 #[test]

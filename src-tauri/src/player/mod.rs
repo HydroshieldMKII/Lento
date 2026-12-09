@@ -16,6 +16,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+pub use device::list as devices;
 pub use output::Output;
 pub use system::{Hardware, follow_file_rate};
 
@@ -23,6 +24,7 @@ pub enum Cmd {
     Play { urls: Option<Vec<String>>, index: usize, at: f64 },
     Queue { urls: Vec<String>, index: usize, at: f64 },
     Stop,
+    Device(Option<String>),
 }
 
 #[derive(serde::Serialize)]
@@ -34,6 +36,12 @@ pub struct Status {
     error: Option<String>,
     busy: bool,
     ended: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct Found {
+    id: String,
+    name: String,
 }
 
 #[derive(serde::Serialize)]
@@ -61,6 +69,7 @@ struct Shared {
     error: Mutex<Option<String>>,
     lost: Mutex<Option<String>>,
     output: Mutex<Option<Output>>,
+    device: Mutex<Option<String>>,
     cmds: AtomicUsize,
     repeat: AtomicU8,
     busy: AtomicUsize,
@@ -98,6 +107,10 @@ impl Player {
 
     pub fn set_paused(&self, paused: bool) {
         self.sh.paused.store(paused, Relaxed);
+    }
+
+    pub fn set_device(&self, id: Option<String>) {
+        self.send(Cmd::Device(id));
     }
 
     pub fn set_volume(&self, volume: f32) {

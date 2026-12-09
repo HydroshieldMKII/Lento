@@ -2,12 +2,17 @@ use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-use super::Shared;
 use super::output::{Fade, Out, Output, fill, ring};
+use super::{Found, Shared};
 
 pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, String> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no audio output device")?;
+    let want = sh.device.lock().unwrap().clone();
+    let device = want
+        .and_then(|s| s.parse::<cpal::DeviceId>().ok())
+        .and_then(|id| host.device_by_id(&id))
+        .or_else(|| host.default_output_device())
+        .ok_or("no audio output device")?;
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
@@ -31,4 +36,20 @@ pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, 
         channels,
     };
     Ok(Out::new(sh, Box::new(stream), prod, info))
+}
+
+const SKIP: [&str; 12] =
+    ["surround", "null", "dmix", "dsnoop", "samplerate", "speexrate", "lavrate", "jack", "oss", "upmix", "vdownmix", "usbstream"];
+
+pub fn list() -> Vec<Found> {
+    let host = cpal::default_host();
+    host.output_devices()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let id = d.id().ok()?;
+            let skip = cfg!(target_os = "linux") && SKIP.iter().any(|p| id.id().starts_with(p));
+            (!skip).then(|| Found { name: d.description().map_or_else(|_| id.id().to_string(), |n| n.to_string()), id: id.to_string() })
+        })
+        .collect()
 }

@@ -32,12 +32,16 @@ impl Engine {
         }
     }
 
-    pub(super) fn heard_at(&self, urls: &[String], index: usize) -> Option<f64> {
+    pub(super) fn heard(&self) -> Option<(usize, f64)> {
         let played = self.sh.played.load(Relaxed);
         let marks = self.sh.marks.lock().unwrap();
         let m = marks.iter().rev().find(|m| m.frame <= played)?;
-        (played < self.sh.end.load(Relaxed) && urls.get(index).is_some() && self.queue.get(m.index) == urls.get(index))
-            .then(|| m.offset + (played - m.frame) as f64 / f64::from(m.rate))
+        (played < self.sh.end.load(Relaxed)).then(|| (m.index, m.offset + (played - m.frame) as f64 / f64::from(m.rate)))
+    }
+
+    pub(super) fn heard_at(&self, urls: &[String], index: usize) -> Option<f64> {
+        let (heard, at) = self.heard()?;
+        (urls.get(index).is_some() && self.queue.get(heard) == urls.get(index)).then_some(at)
     }
 
     pub(super) fn following(&self) -> Option<usize> {

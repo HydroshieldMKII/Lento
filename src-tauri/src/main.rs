@@ -53,6 +53,16 @@ fn audio_info(p: State<'_, Player>) -> player::AudioInfo {
     p.audio_info()
 }
 
+#[tauri::command]
+fn set_output_device(p: State<'_, Player>, id: Option<String>) {
+    p.set_device(id);
+}
+
+#[tauri::command(async)]
+fn audio_devices() -> Vec<player::Found> {
+    player::devices()
+}
+
 fn main() {
     player::follow_file_rate();
     let builder = match plex::secret::load() {
@@ -94,6 +104,8 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
             volume,
             status,
             audio_info,
+            set_output_device,
+            audio_devices,
             media::media_track,
             media::media_state
         ])
