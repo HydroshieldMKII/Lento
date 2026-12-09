@@ -6,17 +6,32 @@ import { glide, reduced } from '../../ui';
 
 type Props = { track: Track; position: number; onseek: (at: number) => void };
 
-const still = reduced();
+type Line = Text['lines'][number];
 
-function currentLine(lyrics: Text | null, position: number) {
-  if (!lyrics?.timed) return -1;
+const still = reduced();
+const GAP = 5;
+
+function withIntro(lyrics: Text | null): Line[] {
+  const first = lyrics?.timed ? lyrics.lines[0]?.at : null;
+
+  return lyrics && first != null && first >= GAP ? [{ at: 0, text: '' }, ...lyrics.lines] : (lyrics?.lines ?? []);
+}
+
+function currentLine(lines: Line[], position: number) {
   let i = -1;
 
-  lyrics.lines.forEach((l, k) => {
+  lines.forEach((l, k) => {
     if (l.at != null && l.at <= position + 0.3) i = k;
   });
 
   return i;
+}
+
+function gapAfter(lines: Line[], i: number) {
+  const at = lines[i]?.at;
+  const next = lines[i + 1]?.at;
+
+  return !lines[i]?.text && at != null && next != null ? next - at : 0;
 }
 
 export default function Lyrics({ track, position, onseek }: Props) {
@@ -30,7 +45,8 @@ export default function Lyrics({ track, position, onseek }: Props) {
 
   const phase = query.isSuccess ? 'ready' : query.isError && !query.isFetching ? 'failed' : 'loading';
   const lyrics = query.data ?? null;
-  const now = currentLine(lyrics, position);
+  const lines = withIntro(lyrics);
+  const now = lyrics?.timed ? currentLine(lines, position) : -1;
 
   const listRef = useRef<HTMLOListElement>(null);
   const pausedUntil = useRef(0);
@@ -92,21 +108,35 @@ export default function Lyrics({ track, position, onseek }: Props) {
         onKeyDown={hold}
         aria-label="Lyrics"
       >
-        {lyrics.lines.map((l, i) => (
-          <li
-            key={i}
-            aria-current={i === now ? 'true' : undefined}
-            style={lyrics.timed ? ({ '--d': Math.min(Math.abs(i - now), 4) } as CSSProperties) : undefined}
-          >
-            {lyrics.timed && l.at != null && l.text ? (
-              <button type="button" onClick={() => seek(l.at ?? 0)}>
-                {l.text}
-              </button>
-            ) : (
-              l.text || ' '
-            )}
-          </li>
-        ))}
+        {lines.map((l, i) => {
+          const gap = lyrics.timed ? gapAfter(lines, i) : 0;
+          const lit = i === now ? Math.floor(((position - (l.at ?? 0)) / gap) * 3) + 1 : 3;
+
+          return (
+            <li
+              key={i}
+              aria-current={i === now ? 'true' : undefined}
+              aria-label={gap >= GAP ? 'Instrumental' : undefined}
+              style={lyrics.timed ? ({ '--d': Math.min(Math.abs(i - now), 4) } as CSSProperties) : undefined}
+            >
+              {gap >= GAP ? (
+                <span className="dots" aria-hidden="true">
+                  {[0, 1, 2].map((k) => (
+                    <i key={k} className={k < lit ? 'on' : undefined}>
+                      •
+                    </i>
+                  ))}
+                </span>
+              ) : lyrics.timed && l.at != null && l.text ? (
+                <button type="button" onClick={() => seek(l.at ?? 0)}>
+                  {l.text}
+                </button>
+              ) : (
+                l.text || ' '
+              )}
+            </li>
+          );
+        })}
       </ol>
     );
   }

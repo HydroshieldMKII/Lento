@@ -17,6 +17,16 @@ never a transcode, and opens the audio device at the file's own sample rate.
 
 ## Install
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh
+```
+
+The script runs as your own user, not as root. On Linux it installs the Flatpak from the latest release; on macOS it
+builds from source and copies `Lento.app` to `/Applications`. If a package is missing, it prints the command for your
+package manager (dnf, apt, pacman, zypper or Homebrew) and asks before running it.
+
+Or by hand:
+
 **Linux**: download `lento.flatpak` from [Releases](https://github.com/HydroshieldMKII/Lento/releases), then:
 
 ```sh

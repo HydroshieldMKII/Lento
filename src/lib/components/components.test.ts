@@ -209,6 +209,29 @@ describe('Lyrics', () => {
     await screen.findByText('No lyrics for this track');
   });
 
+  it('shows dots that fill up during an intro or a long gap, and none for a short one', async () => {
+    const t = track('1');
+    const words = '[00:08.00]one\n[00:10.00]\n[00:22.00]two\n[00:23.00]\n[00:25.00]three';
+
+    vi.mocked(invoke).mockImplementation(async (_c, a) => ((a as { url: string }).url.endsWith('/metadata/1') ? { MediaContainer: { Metadata: [t] } } : words));
+    const client = createQueryClient();
+
+    const ui = (position: number) =>
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SharedContext, { value: shared }, createElement(Lyrics, { track: t, position, onseek: () => {} })),
+      );
+
+    const lit = () => [...document.querySelectorAll('.dots')].map((d) => d.querySelectorAll('.on').length);
+    const view = render(ui(0));
+
+    await screen.findByText('one');
+    expect(lit()).toEqual([1, 3]);
+    view.rerender(ui(15));
+    expect(lit()).toEqual([3, 2]);
+  });
+
   it('scrolls back to the top when the position returns before the first line', async () => {
     const client = createQueryClient();
     const lyrics = (position: number) => createElement(Lyrics, { track: track('1'), position, onseek: () => {} });
