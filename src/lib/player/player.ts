@@ -45,6 +45,7 @@ export type PlayerState = {
   prev: () => Promise<void> | false | undefined;
   next: () => Promise<void> | undefined;
   requeue: () => void;
+  setDevice: (id: string | null) => void;
   setShuffle: (on: boolean) => void;
   enqueue: (tracks: Track[], next: boolean) => string | null;
   dequeue: (pos: number) => boolean;
@@ -224,6 +225,17 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         sent = true;
         ++cmds;
         invoke('queue', { urls: urls(cfg), index: current, at }).catch(() => {});
+      },
+
+      setDevice: (id) => {
+        const { current, pending, status } = get();
+
+        if (current != null) {
+          set({ pending: { index: current, at: pending?.at ?? status.position, quiet: pending ? pending.quiet : true } });
+          ++cmds;
+        }
+
+        invoke('set_output_device', { id }).catch(() => {});
       },
 
       setShuffle: (on) => {

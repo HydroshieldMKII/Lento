@@ -39,6 +39,13 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const a = armed.current;
 
+      if ((e.buttons & 1) === 0) {
+        armed.current = null;
+        if (active) setDrag(null);
+
+        return;
+      }
+
       if (!a || Math.abs(e.clientY - a.y) <= 6) return;
       if (!active) (e.currentTarget as Partial<HTMLElement>).setPointerCapture?.(e.pointerId);
       const moved = (e.clientY - a.y + scrollerOf(e.currentTarget).scrollTop - a.top) / rowHeight;

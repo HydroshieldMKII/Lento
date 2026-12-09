@@ -145,6 +145,17 @@ describe('player', () => {
     expect([p.getState().pending, p.getState().current, trackOf(p.getState())]).toEqual([null, null, null]);
   });
 
+  it('a device change while playing keeps the track and holds the state until the engine answers', async () => {
+    const p = make();
+
+    await p.getState().play(list(3), 1, false);
+    await polled(p, { index: 1, position: 12 });
+    p.getState().setDevice('x');
+
+    expect(inv).toHaveBeenLastCalledWith('set_output_device', { id: 'x' });
+    expect(p.getState().pending).toEqual({ index: 1, at: 12, quiet: true });
+  });
+
   it('sends the queue once: a seek or a jump sends none', async () => {
     const p = make();
 

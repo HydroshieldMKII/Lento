@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
-import { usePlayer } from '../../app/provider';
+import { usePlayer, usePlayerStore } from '../../app/provider';
 import { trackOf } from '../../player/player';
 import { readPref, writePref } from '../../prefs';
 
@@ -18,6 +18,7 @@ export default function AudioInfo() {
   const [info, setInfo] = useState<Info | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [device, setDevice] = useState(readPref('device'));
+  const player = usePlayerStore();
 
   useEffect(() => {
     invoke<Device[]>('audio_devices').then(
@@ -46,7 +47,7 @@ export default function AudioInfo() {
   const pick = (v: string) => {
     setDevice(v);
     writePref('device', v);
-    void invoke('set_output_device', { id: v || null });
+    player.getState().setDevice(v || null);
   };
 
   const match = (hz: number) => {

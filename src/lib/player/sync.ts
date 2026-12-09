@@ -14,7 +14,7 @@ export function usePlayerSync() {
 
     const device = readPref('device');
 
-    if (device) invoke('set_output_device', { id: device }).catch(() => {});
+    if (device) store.getState().setDevice(device);
 
     const id = setInterval(
       () =>

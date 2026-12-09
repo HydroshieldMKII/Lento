@@ -6,6 +6,7 @@ type Phase =
 
 const EVERY = 2000;
 const GIVE_UP = 5 * 60 * 1000;
+const now = () => Date.now();
 
 export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string | null> }) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
@@ -20,12 +21,15 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
   useEffect(() => stop, []);
 
   async function connect(server: Server) {
+    stop();
+    const run = live.current;
+
     setPhase({ at: 'connecting', name: server.name });
     let last = '';
 
     for (const url of server.uris) {
       last = (await onsave({ url, token: server.token })) ?? '';
-      if (!last) return;
+      if (run !== live.current || !last) return;
     }
 
     setPhase({ at: 'error', text: `Could not reach ${server.name}: ${last}` });
@@ -37,10 +41,10 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
     else setPhase({ at: 'choosing', servers });
   }
 
-  function poll(pin: Pin, run: number, until: number) {
+  function poll(pin: Pin, run: number, until: number, failed = '') {
     timer.current = setTimeout(async () => {
-      if (Date.now() >= until) {
-        setPhase({ at: 'error', text: 'Sign-in timed out' });
+      if (now() >= until) {
+        setPhase({ at: 'error', text: failed || 'Sign-in timed out' });
 
         return;
       }
@@ -50,9 +54,9 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
 
         if (run !== live.current) return;
         if (servers) found(servers);
-        else poll(pin, run, until);
+        else poll(pin, run, until, failed);
       } catch (error) {
-        if (run === live.current) setPhase({ at: 'error', text: String(error) });
+        if (run === live.current) poll(pin, run, until, String(error));
       }
     }, EVERY);
   }
@@ -66,7 +70,7 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
 
       if (run !== live.current) return;
       setPhase({ at: 'waiting', pin });
-      poll(pin, run, Date.now() + GIVE_UP);
+      poll(pin, run, now() + GIVE_UP);
     } catch (error) {
       if (run === live.current) setPhase({ at: 'error', text: String(error) });
     }
@@ -96,8 +100,8 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
     return (
       <>
         <p className="help">Choose a server</p>
-        {phase.servers.map((s) => (
-          <button key={s.name} type="button" className="btn" onClick={() => void connect(s)}>
+        {phase.servers.map((s, i) => (
+          <button key={i} type="button" className="btn" onClick={() => void connect(s)}>
             {s.name}
           </button>
         ))}
@@ -107,9 +111,14 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
 
   if (phase.at === 'connecting') {
     return (
-      <p className="help" role="status">
-        Connecting to {phase.name}…
-      </p>
+      <>
+        <p className="help" role="status">
+          Connecting to {phase.name}…
+        </p>
+        <button type="button" className="btn" onClick={cancel}>
+          Cancel
+        </button>
+      </>
     );
   }
 

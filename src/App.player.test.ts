@@ -157,18 +157,32 @@ describe('App player', () => {
       expect(sent('queue')).toHaveLength(1);
     });
 
-    it('drags a row without playing it, and a click still plays', async () => {
+    const dragged = async (buttons: number) => {
       const queue = await open();
       const second = queue.getByText('Song 2').closest('button')!;
-      const plays = sent('play').length;
 
-      fireEvent.pointerDown(second, { button: 0, clientY: 100 });
-      fireEvent.pointerMove(second, { clientY: 160 });
+      fireEvent.pointerDown(second, { button: 0, buttons: 1, clientY: 100 });
+      fireEvent.pointerMove(second, { buttons, clientY: 160 });
+
+      return { queue, second, plays: sent('play').length };
+    };
+
+    it('drags a row without playing it, and a click still plays', async () => {
+      const { queue, second, plays } = await dragged(1);
+
       fireEvent.pointerUp(second, { clientY: 160 });
       fireEvent.click(second);
       expect(sent('queue')).toHaveLength(1);
       expect(sent('play')).toHaveLength(plays);
       fireEvent.click(queue.getByText('Song 3').closest('button')!);
+      expect(sent('play')).toHaveLength(plays + 1);
+    });
+
+    it('ends a drag that lost its pointer release, and a click still plays', async () => {
+      const { second, plays } = await dragged(0);
+
+      fireEvent.click(second);
+      expect(sent('queue')).toHaveLength(0);
       expect(sent('play')).toHaveLength(plays + 1);
     });
   });

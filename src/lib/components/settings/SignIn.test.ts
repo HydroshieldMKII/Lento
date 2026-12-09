@@ -113,6 +113,41 @@ describe('SignIn', () => {
     expect(screen.getByRole('alert').textContent).toBe('Sign-in timed out');
   });
 
+  it('keeps polling after a failed check', async () => {
+    answer = [servers[1]];
+    await begin();
+    vi.mocked(invoke).mockRejectedValueOnce('offline');
+    await wait(2000);
+
+    expect(screen.getByRole('status').textContent).toBe('Finish signing in in your browser. Waiting…');
+    await wait(2000);
+
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
+  });
+
+  it('shows the last failed check when the time runs out', async () => {
+    await begin();
+    vi.mocked(invoke).mockRejectedValue('offline');
+    await wait(5 * 60 * 1000 + 2000);
+
+    expect(screen.getByRole('alert').textContent).toBe('offline');
+  });
+
+  it('stops trying addresses on cancel while connecting', async () => {
+    answer = [servers[0]];
+    let done!: (v: string) => void;
+
+    onsave.mockImplementationOnce(() => new Promise<string>((r) => (done = r)));
+    await begin();
+    await wait(2000);
+    click('Cancel');
+    done('refused');
+    await wait(0);
+
+    expect(onsave).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
+  });
+
   it('shows the error of a failed start', async () => {
     vi.mocked(invoke).mockRejectedValueOnce('no network');
     await begin();

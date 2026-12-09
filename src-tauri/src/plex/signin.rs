@@ -95,7 +95,7 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
         local: bool,
         relay: bool,
     }
-    let list: Vec<Resource> = ask(Method::GET, &format!("{base}/api/v2/resources?includeHttps=1"), token).await?;
+    let list: Vec<Resource> = ask(Method::GET, &format!("{base}/api/v2/resources?includeHttps=1&includeRelay=1"), token).await?;
     Ok(list
         .into_iter()
         .filter(|r| r.provides.split(',').any(|p| p.trim() == "server"))
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(found.iter().map(|f| (f.name.as_str(), f.token.as_str())).collect::<Vec<_>>(), [("Home", "s")]);
         let sent = seen.join().unwrap();
         assert!(sent[0].starts_with("get /api/v2/pins/42?code=abc "), "{}", sent[0]);
-        assert!(sent[1].starts_with("get /api/v2/resources?includehttps=1 "), "{}", sent[1]);
+        assert!(sent[1].starts_with("get /api/v2/resources?includehttps=1&includerelay=1 "), "{}", sent[1]);
         assert!(sent[1].contains("x-plex-token: tok"));
     }
 

@@ -106,7 +106,7 @@ fn flush_fades_then_drops() {
 }
 
 #[test]
-fn a_fthat_runs_out_of_frames_decays_the_last_one() {
+fn a_fade_that_runs_out_of_frames_decays_the_last_one() {
     let ramp: Vec<f32> = (0..300).flat_map(|i| [(255.0 - i as f32).max(0.0) / 256.0; 2]).collect();
     for volume in [1.0f32, 0.5] {
         let sh = Arc::new(Shared::default());

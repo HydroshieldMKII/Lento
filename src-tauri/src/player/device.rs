@@ -7,12 +7,17 @@ use super::{Found, Shared};
 
 pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, String> {
     let host = cpal::default_host();
-    let want = sh.device.lock().unwrap().clone();
-    let device = want
-        .and_then(|s| s.parse::<cpal::DeviceId>().ok())
-        .and_then(|id| host.device_by_id(&id))
-        .or_else(|| host.default_output_device())
-        .ok_or("no audio output device")?;
+    let chosen = sh.device.lock().unwrap().clone().and_then(|s| s.parse::<cpal::DeviceId>().ok()).and_then(|id| host.device_by_id(&id));
+    if let Some(device) = chosen
+        && let Ok(out) = build(sh, &host, device, rate, channels)
+    {
+        return Ok(out);
+    }
+    let device = host.default_output_device().ok_or("no audio output device")?;
+    build(sh, &host, device, rate, channels)
+}
+
+fn build(sh: &Arc<Shared>, host: &cpal::Host, device: cpal::Device, rate: u32, channels: usize) -> Result<Out, String> {
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());

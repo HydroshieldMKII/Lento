@@ -91,7 +91,9 @@ linux() {
     npm run tauri build -- --no-bundle
     data=${XDG_DATA_HOME:-$HOME/.local/share}
     install -Dm755 src-tauri/target/release/lento "$HOME/.local/bin/lento"
-    install -Dm644 flatpak/io.github.hydroshieldmkii.Lento.desktop "$data/applications/io.github.hydroshieldmkii.Lento.desktop"
+    mkdir -p "$data/applications"
+    sed "s|^Exec=lento|Exec=$HOME/.local/bin/lento|" flatpak/io.github.hydroshieldmkii.Lento.desktop > "$data/applications/io.github.hydroshieldmkii.Lento.desktop"
+    chmod 644 "$data/applications/io.github.hydroshieldmkii.Lento.desktop"
     install -Dm644 src-tauri/icons/icon.png "$data/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Lento.png"
     echo "Installed $HOME/.local/bin/lento. Start Lento from your applications, or run: lento"
 
