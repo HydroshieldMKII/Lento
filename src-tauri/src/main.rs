@@ -59,6 +59,9 @@ fn main() {
         .setup(|app| {
             app.manage(media::start(app.handle()));
             plex::prune_art(app.handle());
+            if let Ok(dir) = app.path().app_data_dir() {
+                plex::set_client_id(plex::load_client_id(&dir));
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
