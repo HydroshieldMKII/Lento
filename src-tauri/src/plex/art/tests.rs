@@ -10,9 +10,12 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
+fn ok(body: &[u8]) -> Vec<u8> {
+    [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes(), body].concat()
+}
+
 fn png(len: usize) -> Vec<u8> {
-    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", len + 4);
-    [head.as_bytes(), b"\x89PNG", &vec![b'x'; len]].concat()
+    ok(&[b"\x89PNG", &vec![b'x'; len][..]].concat())
 }
 
 #[test]
@@ -42,8 +45,13 @@ fn prune_deletes_oldest_until_under_keep() {
 fn cache_keys_and_image_types_are_stable() {
     assert_eq!(key("x"), "af63f54c86021707");
     assert_eq!(key(""), "cbf29ce484222325");
-    assert_eq!(image_type(b"\x89PNG\r\n"), "png");
-    assert_eq!(image_type(b"\xff\xd8\xff"), "jpeg");
+    assert_eq!(image_type(b"\x89PNG\r\n"), Some("png"));
+    assert_eq!(image_type(b"\xff\xd8\xff"), Some("jpeg"));
+    assert_eq!(image_type(b"GIF89a"), Some("gif"));
+    assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
+    assert_eq!(image_type(b"RIFF\0\0\0\0WAVE"), None);
+    assert_eq!(image_type(b"<html>"), None);
+    assert_eq!(image_type(b""), None);
 }
 
 #[test]
@@ -62,7 +70,7 @@ fn a_cover_is_downloaded_once_then_read_from_disk() {
     let url = format!("{}photo/:/transcode?w=1", serve(png(3)));
     let block = |f| tauri::async_runtime::block_on(f);
     let first = block(fetch_cached(Some(dir.clone()), &url, "t")).unwrap();
-    assert_eq!(image_type(&first), "png");
+    assert_eq!(image_type(&first), Some("png"));
     let file = dir.join(key(&url));
     assert_eq!(std::fs::read(&file).unwrap(), first, "kept on disk");
     let old = SystemTime::now() - Duration::from_secs(3600);
@@ -73,6 +81,39 @@ fn a_cover_is_downloaded_once_then_read_from_disk() {
     std::fs::remove_dir_all(&dir).unwrap();
     let missing = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string();
     assert!(block(fetch_cached(None, &serve(missing), "t")).unwrap_err().contains("404"));
+}
+
+#[test]
+fn a_reply_that_is_not_an_image_is_not_cached() {
+    let dir = temp("not-image");
+    let block = |f| tauri::async_runtime::block_on(f);
+    for body in [&b"<html>error</html>"[..], b""] {
+        let url = format!("{}photo/:/transcode?w=1", serve(ok(body)));
+        assert_eq!(tauri::async_runtime::block_on(fetch_cached(Some(dir.clone()), &url, "t")), Err("not an image".into()));
+    }
+    assert!(!dir.exists(), "nothing written");
+    let url = format!("{}photo/:/transcode?w=1", serve(ok(b"\xff\xd8\xff\xe0")));
+    assert!(block(fetch_cached(Some(dir.clone()), &url, "t")).is_ok());
+    assert!(dir.join(key(&url)).exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_cached_file_that_is_not_an_image_is_fetched_again() {
+    let dir = temp("bad-cache");
+    let block = |f| tauri::async_runtime::block_on(f);
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = format!("{}photo/:/transcode?w=1", serve(png(3)));
+    std::fs::write(dir.join(key(&url)), b"<html>").unwrap();
+    let got = block(fetch_cached(Some(dir.clone()), &url, "t")).unwrap();
+    assert_eq!(image_type(&got), Some("png"));
+    assert_eq!(std::fs::read(dir.join(key(&url))).unwrap(), got);
+    let missing = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let gone = format!("{}photo/:/transcode?w=2", serve(missing));
+    std::fs::write(dir.join(key(&gone)), b"").unwrap();
+    assert!(block(fetch_cached(Some(dir.clone()), &gone, "t")).is_err());
+    assert!(!dir.join(key(&gone)).exists(), "the bad copy is dropped");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -88,7 +129,7 @@ fn the_cover_protocol_serves_only_the_configured_server() {
     assert_eq!(block(cover_bytes(None, None, &good)), None, "no server yet");
     assert_eq!(block(cover_bytes(None, server.clone(), "art://localhost/cover")), None, "no url");
     assert_eq!(block(cover_bytes(None, server.clone(), &evil)), None);
-    assert_eq!(block(cover_bytes(None, server, &good)).map(|b| image_type(&b)), Some("png"));
+    assert_eq!(block(cover_bytes(None, server, &good)).and_then(|b| image_type(&b)), Some("png"));
 }
 
 #[test]

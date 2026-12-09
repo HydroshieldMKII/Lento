@@ -90,7 +90,7 @@ fn length(secs: Option<f64>) -> Option<Duration> {
 
 fn place_cover(dir: Option<&Path>, art: Option<(String, Vec<u8>)>) -> (Option<String>, Option<String>) {
     let Some((key, bytes)) = art else { return (None, None) };
-    let name = format!("cover-{key}.{}", crate::plex::image_type(&bytes));
+    let name = format!("cover-{key}.{}", crate::plex::image_type(&bytes).unwrap_or("jpeg"));
     let url = dir.and_then(|dir| {
         let path = dir.join(&name);
         std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, bytes)).ok()?;

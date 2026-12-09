@@ -23,8 +23,14 @@ pub fn key(url: &str) -> String {
     format!("{h:016x}")
 }
 
-pub fn image_type(bytes: &[u8]) -> &'static str {
-    if bytes.starts_with(b"\x89PNG") { "png" } else { "jpeg" }
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xff, 0xd8, 0xff, ..] => Some("jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        _ => None,
+    }
 }
 
 fn art_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -38,12 +44,18 @@ pub async fn cached_art<R: Runtime>(app: &AppHandle<R>, url: &str, token: &str) 
 async fn fetch_cached(dir: Option<PathBuf>, url: &str, token: &str) -> Result<Vec<u8>, String> {
     let file = dir.map(|d| d.join(key(url)));
     if let Some((f, bytes)) = file.as_ref().and_then(|f| std::fs::read(f).ok().map(|b| (f, b))) {
-        let _ = std::fs::File::options().write(true).open(f).and_then(|h| h.set_modified(std::time::SystemTime::now()));
-        return Ok(bytes);
+        if image_type(&bytes).is_some() {
+            let _ = std::fs::File::options().write(true).open(f).and_then(|h| h.set_modified(std::time::SystemTime::now()));
+            return Ok(bytes);
+        }
+        let _ = std::fs::remove_file(f);
     }
     let reply =
         request(reqwest::Method::GET, url, token).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let bytes = reply.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    if image_type(&bytes).is_none() {
+        return Err("not an image".into());
+    }
     if let Some(f) = file {
         static WRITES: AtomicU64 = AtomicU64::new(0);
         let tmp = f.with_extension(format!("{}.part", WRITES.fetch_add(1, Relaxed)));
@@ -101,9 +113,10 @@ async fn cover_bytes(dir: Option<PathBuf>, server: Option<(String, String)>, uri
 fn reply(bytes: Option<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
     let reply = tauri::http::Response::builder();
     match bytes {
-        Some(b) => {
-            reply.header("Content-Type", format!("image/{}", image_type(&b))).header("Cache-Control", "max-age=31536000, immutable").body(b)
-        }
+        Some(b) => reply
+            .header("Content-Type", format!("image/{}", image_type(&b).unwrap_or("jpeg")))
+            .header("Cache-Control", "max-age=31536000, immutable")
+            .body(b),
         None => reply.status(404).body(vec![]),
     }
     .unwrap()
