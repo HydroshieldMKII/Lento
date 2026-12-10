@@ -51,6 +51,18 @@ describe('Art cross-fade', () => {
   });
 });
 
+describe('Art retry', () => {
+  it('retries a cover that failed before once it is asked for again', () => {
+    const { container, rerender } = render(shown('/a'));
+
+    fireEvent.error(container.querySelector('img')!);
+    rerender(shown('/b'));
+    rerender(shown('/a'));
+    act(() => void vi.advanceTimersByTime(600));
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+  });
+});
+
 describe('Art first paint', () => {
   it('shows an image that is already decoded without a fade', () => {
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);

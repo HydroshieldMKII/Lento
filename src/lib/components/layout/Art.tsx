@@ -17,6 +17,7 @@ function Art({ path, px, id, fade = 0 }: Props) {
 
   if (current !== src) {
     setCurrent(src);
+    setBroken((b) => b.filter((x) => x === current));
     setLeaving(fade && !still ? current : null);
   }
 
