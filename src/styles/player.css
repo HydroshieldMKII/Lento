@@ -330,6 +330,28 @@ input[type='range']:hover::-webkit-slider-thumb,
   width: 14px;
   height: 14px;
 }
+.logs summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 650;
+}
+.logs[open] summary {
+  margin-bottom: 16px;
+}
+.logs pre {
+  max-height: 260px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--hover);
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .form-actions {
   display: flex;
   justify-content: flex-end;

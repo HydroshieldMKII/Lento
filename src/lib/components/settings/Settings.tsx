@@ -4,6 +4,7 @@ import { useApp, useAppStore } from '../../app/provider';
 import { readPref, SCALES, type Theme } from '../../prefs';
 import Icon from '../layout/Icon';
 import AudioInfo from './AudioInfo';
+import DebugLogs from './DebugLogs';
 import SignIn from './SignIn';
 
 type Props = {
@@ -123,6 +124,7 @@ export default function Settings({ cfg, showFormat, onformat, onsave }: Props) {
         </label>
       </section>
       <AudioInfo />
+      <DebugLogs />
       {import.meta.env.VITE_BUILD && (
         <div className="settings">
           <p className="help">Build {import.meta.env.VITE_BUILD}</p>
