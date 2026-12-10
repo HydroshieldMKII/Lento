@@ -58,7 +58,9 @@ export default function AudioInfo() {
     player.getState().setDevice(v || null);
   };
 
-  const off = [...new Set(hardware.filter((h) => h.rate !== rate).map((h) => `${khz(rate)} → ${khz(h.rate)} on ${h.name}`))];
+  const sent = out?.rate ?? rate;
+  const ours = out && rate && out.rate !== rate ? `${khz(rate)} → ${khz(out.rate)}` : '';
+  const off = [...new Set(hardware.filter((h) => h.rate !== sent).map((h) => `${khz(sent)} → ${khz(h.rate)} on ${h.name}`))];
 
   return (
     <section className="settings audio-info" aria-labelledby="audio-title">
@@ -90,10 +92,14 @@ export default function AudioInfo() {
         ) : (
           <dd>No running device reported</dd>
         )}
-        {rate > 0 && hardware.length > 0 && (
+        {rate > 0 && (hardware.length > 0 || ours) && (
           <>
             <dt>Resampling</dt>
-            {off.length ? off.map((o) => <dd key={o}>By the system: {o}</dd>) : <dd>None, the hardware runs at the source rate</dd>}
+            {ours && <dd>By Lento: {ours}</dd>}
+            {off.map((o) => (
+              <dd key={o}>By the system: {o}</dd>
+            ))}
+            {!ours && !off.length && <dd>None, the hardware runs at the source rate</dd>}
           </>
         )}
         <dt>Volume</dt>

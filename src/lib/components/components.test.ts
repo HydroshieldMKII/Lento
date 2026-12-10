@@ -281,6 +281,23 @@ describe('AudioInfo', () => {
     expect(screen.queryByText('Resampling')).toBeNull();
   });
 
+  it('credits a conversion to Lento when it sends the device another rate than the file', async () => {
+    const store = createPlayerStore(() => null);
+
+    setRate(store, 48000);
+
+    vi.mocked(invoke).mockResolvedValue({
+      output: { host: 'CoreAudio', device: 'Thresh', rate: 44100, channels: 2 },
+      hardware: [{ name: 'Thresh', rate: 44100, format: 'F32', channels: 2 }],
+      rate_matching: [],
+    });
+
+    mount(store);
+
+    await screen.findByText('By Lento: 48 kHz → 44.1 kHz');
+    expect(screen.queryByText(/By the system/)).toBeNull();
+  });
+
   it('lists two running substreams of one device', async () => {
     const sub = { name: 'USB · DAC', rate: 44100, format: 'S16_LE', channels: 2 };
 
