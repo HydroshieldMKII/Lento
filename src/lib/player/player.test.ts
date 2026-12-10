@@ -248,6 +248,18 @@ describe('player', () => {
     expect([p.getState().shuffle, p.getState().current]).toEqual([true, 0]);
   });
 
+  it('a card Play keeps the shuffle setting', async () => {
+    const p = make();
+
+    p.setState({ shuffle: true });
+    expect(await p.getState().playRoute(async () => list(5))).toBe('played');
+    expect(p.getState().shuffle).toBe(true);
+    expect(keys(p).split(' ').sort()).toEqual(['0', '1', '2', '3', '4']);
+    p.setState({ shuffle: false });
+    await p.getState().playRoute(async () => list(3));
+    expect([p.getState().shuffle, keys(p)]).toEqual([false, '0 1 2']);
+  });
+
   it('a card Play that answers after a later play request changes nothing', async () => {
     const p = make();
     let answer!: (l: Track[]) => void;

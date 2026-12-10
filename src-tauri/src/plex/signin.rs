@@ -101,7 +101,7 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
         .filter(|r| r.provides.split(',').any(|p| p.trim() == "server"))
         .filter_map(|mut r| {
             r.connections.retain(|c| c.local || !c.uri.starts_with("http://"));
-            r.connections.sort_by_key(|c| if c.relay { 2 } else { u8::from(!c.local) });
+            r.connections.sort_by_key(|c| (c.relay, c.uri.starts_with("http://"), !c.local));
             let uris = r.connections.into_iter().map(|c| c.uri).collect();
             Some(Found { name: r.name, token: r.access_token.filter(|t| !t.is_empty())?, uris })
         })
@@ -146,7 +146,8 @@ mod tests {
         {"name":"Home","provides":"server","accessToken":"s","connections":[
             {"uri":"https://relay","local":false,"relay":true},
             {"uri":"https://remote","local":false,"relay":false},
-            {"uri":"http://local","local":true,"relay":false}
+            {"uri":"http://local","local":true,"relay":false},
+            {"uri":"https://local","local":true,"relay":false}
         ]}
     ]"#;
 
@@ -187,9 +188,9 @@ mod tests {
     }
 
     #[test]
-    fn only_servers_are_listed_local_addresses_first() {
+    fn only_servers_are_listed_direct_https_first_then_local_http_then_relay() {
         let found = block(servers(serve(json(RESOURCES)).trim_end_matches('/'), "tok")).unwrap();
-        let uris = ["http://local", "https://remote", "https://relay"].map(String::from).to_vec();
+        let uris = ["https://local", "https://remote", "http://local", "https://relay"].map(String::from).to_vec();
         assert_eq!(found, [Found { name: "Home".into(), token: "s".into(), uris }]);
         let plain = r#"[{"name":"Away","provides":"server","accessToken":"s","connections":[
             {"uri":"http://remote","local":false,"relay":false},{"uri":"http://lan","local":true,"relay":false}]}]"#;

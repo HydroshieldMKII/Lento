@@ -161,7 +161,9 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
 
         if (n !== asked) return 'stale';
         if (!list.length) return 'empty';
-        await get().play(list, 0, false, origin);
+        const { shuffle } = get();
+
+        await get().play(list, shuffle ? Math.floor(Math.random() * list.length) : 0, shuffle, origin);
 
         return 'played';
       },
