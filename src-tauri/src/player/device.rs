@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -30,9 +31,9 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: cpal::Device, rate: u32, c
                 cpal::ErrorKind::DeviceNotAvailable => *lost.lost.lock().unwrap() = Some(e.to_string()),
                 _ => eprintln!("audio output: {e}"),
             },
-            None,
+            Some(Duration::from_secs(5)),
         )
-        .map_err(|e| format!("cannot open the output at {rate} Hz, {channels} ch: {e}"))?;
+        .map_err(|e| format!("{e} (output at {rate} Hz, {channels} ch)"))?;
     stream.play().map_err(|e| e.to_string())?;
     let info = Output {
         host: host.id().name().to_string(),
