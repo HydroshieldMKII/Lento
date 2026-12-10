@@ -91,6 +91,8 @@ export function hasNext(s: Queued & Pick<PlayerState, 'current' | 'repeat'>) {
   return s.current != null && (s.current + 1 < queueOf(s).length || s.repeat === 'all');
 }
 
+const startOf = (n: number, shuffle: boolean) => (shuffle ? Math.floor(Math.random() * n) : 0);
+
 export function createPlayerStore(getCfg: () => Cfg | null) {
   let sent = false;
   let asked = 0;
@@ -163,7 +165,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         if (!list.length) return 'empty';
         const { shuffle } = get();
 
-        await get().play(list, shuffle ? Math.floor(Math.random() * list.length) : 0, shuffle, origin);
+        await get().play(list, startOf(list.length, shuffle), shuffle, origin);
 
         return 'played';
       },
@@ -272,7 +274,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
 
         if (current == null) {
           get()
-            .play(tracks, 0, shuffle)
+            .play(tracks, startOf(tracks.length, shuffle), shuffle)
             .catch(() => {});
 
           return null;

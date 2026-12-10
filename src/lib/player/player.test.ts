@@ -243,9 +243,11 @@ describe('player', () => {
     const p = make();
 
     p.setState({ shuffle: true });
-    expect(p.getState().enqueue([t('a')], false)).toBeNull();
-    await Promise.resolve();
-    expect([p.getState().shuffle, p.getState().current]).toEqual([true, 0]);
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    expect(p.getState().enqueue(list(5), false)).toBeNull();
+    await vi.waitFor(() => expect(p.getState().current).toBe(0));
+    vi.restoreAllMocks();
+    expect([p.getState().shuffle, keys(p).split(' ')[0]]).toEqual([true, '4']);
   });
 
   it('a card Play keeps the shuffle setting', async () => {
