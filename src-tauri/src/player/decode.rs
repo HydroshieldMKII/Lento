@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
-use symphonia::core::errors::Error;
+use symphonia::core::errors::{Error, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
@@ -19,6 +19,7 @@ pub(super) struct Dec {
     pub(super) dl: Option<Arc<Dl>>,
     pub(super) prefetched: Vec<String>,
     skip: u64,
+    done: bool,
 }
 
 pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, String> {
@@ -35,16 +36,26 @@ pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, St
     let decoder =
         symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| e.to_string())?;
     let mut skip = 0;
+    let mut done = false;
     if at > 0.0 {
         let time = Time::try_from_secs_f64(at).ok_or("bad seek position")?;
-        let to = format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track) }).map_err(|e| e.to_string())?;
-        let ahead = to.required_ts.get().saturating_sub(to.actual_ts.get()).max(0) as u128;
-        skip = time_base.map_or(ahead, |tb| ahead * u128::from(tb.numer.get()) * u128::from(rate) / u128::from(tb.denom.get())) as u64;
+        match format.seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(track) }) {
+            Ok(to) => {
+                let ahead = to.required_ts.get().saturating_sub(to.actual_ts.get()).max(0) as u128;
+                skip =
+                    time_base.map_or(ahead, |tb| ahead * u128::from(tb.numer.get()) * u128::from(rate) / u128::from(tb.denom.get())) as u64;
+            }
+            Err(Error::SeekError(SeekErrorKind::OutOfRange)) => done = true,
+            Err(e) => return Err(e.to_string()),
+        }
     }
-    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), skip })
+    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), skip, done })
 }
 
 pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
+    if d.done {
+        return false;
+    }
     loop {
         let Ok(Some(packet)) = d.format.next_packet() else { return false };
         if packet.track_id != d.track {

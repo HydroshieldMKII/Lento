@@ -27,6 +27,7 @@ pub(super) struct Engine {
     silent_run: usize,
     handling: bool,
     drained: bool,
+    opening: Option<(usize, f64)>,
 }
 
 impl Engine {
@@ -46,6 +47,7 @@ impl Engine {
             silent_run: 0,
             handling: false,
             drained: false,
+            opening: None,
         }
     }
 
@@ -167,11 +169,11 @@ impl Engine {
         }
         *device = id;
         drop(device);
-        if self.out.is_some() {
-            let heard = self.heard();
+        let target = self.heard().or(self.opening);
+        if self.out.is_some() || target.is_some() {
             self.reset();
             self.out = None;
-            if let Some((index, at)) = heard {
+            if let Some((index, at)) = target {
                 self.restart(None, index, at);
             }
         }
@@ -195,6 +197,7 @@ impl Engine {
 
     fn reset(&mut self) {
         self.dec = None;
+        self.opening = None;
         self.pending.clear();
         if self.out.is_some() {
             self.sh.flush.store(true, Release);
@@ -225,6 +228,7 @@ impl Engine {
     }
 
     pub(super) fn open(&mut self, index: usize, at: f64) -> Result<(), String> {
+        self.opening = Some((index, at));
         let url = self.queue.get(index).ok_or("track not in queue")?.clone();
         let dl = self.cache.fetch(&url);
         let mut dec = match open_decoder(Box::new(Reader::new(&dl, &self.sh)), at) {
@@ -241,6 +245,7 @@ impl Engine {
         *self.sh.error.lock().unwrap() = None;
         self.index = index;
         self.dec = Some(dec);
+        self.opening = None;
         Ok(())
     }
 
