@@ -281,6 +281,18 @@ fn a_seek_past_the_end_plays_the_next_track() {
 }
 
 #[test]
+fn a_seek_into_a_file_still_downloading_plays_from_there() {
+    let p = player();
+    let w = silence(8_000, 5.0);
+    let rest = w[4_000..].to_vec();
+    let url = serve(w.len(), vec![(Duration::ZERO, w[..4_000].to_vec()), (Duration::from_millis(500), rest)]);
+    play(&p, &[url], 0, 3.0);
+    until("playing", || p.status().index == Some(0));
+    assert_eq!(p.status().error, None);
+    assert!((p.status().position - 3.0).abs() < 0.5, "{}", p.status().position);
+}
+
+#[test]
 fn a_device_change_while_loading_still_plays() {
     let p = player();
     let w = silence(8_000, 5.0);
