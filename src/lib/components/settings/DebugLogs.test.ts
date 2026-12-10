@@ -1,52 +1,54 @@
 import { invoke } from '@tauri-apps/api/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DebugLogs from './DebugLogs';
 
 let lines: { at: number; text: string }[];
 
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const box = () => screen.getByLabelText<HTMLPreElement>('Log lines');
+
 beforeEach(() => {
+  vi.useFakeTimers();
   lines = [{ at: Date.UTC(2026, 0, 1, 12, 0, 0), text: 'Sample rate 48000 Hz is not supported; converting 48000 Hz to 44100 Hz' }];
   vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'logs' ? lines : null));
 });
 
-const toggle = async (details: HTMLDetailsElement) => {
-  details.open = !details.open;
-
-  await act(async () => {
-    fireEvent(details, new Event('toggle'));
-  });
-};
+afterEach(() => vi.useRealTimers());
 
 describe('DebugLogs', () => {
-  it('starts collapsed and loads nothing until opened', () => {
-    const { container } = render(createElement(DebugLogs));
+  it('shows the logs at once, without being opened', async () => {
+    render(createElement(DebugLogs));
+    await tick(0);
 
-    expect(container.querySelector('details')!.open).toBe(false);
-    expect(vi.mocked(invoke).mock.calls.some(([c]) => c === 'logs')).toBe(false);
+    expect(box().textContent).toContain('converting 48000 Hz to 44100 Hz');
   });
 
-  it('shows the lines when opened and again after Refresh', async () => {
-    const { container } = render(createElement(DebugLogs));
-
-    await toggle(container.querySelector('details')!);
-    expect(container.querySelector('pre')!.textContent).toContain('converting 48000 Hz to 44100 Hz');
-
+  it('picks up new lines on its own', async () => {
+    render(createElement(DebugLogs));
+    await tick(0);
     lines = [...lines, { at: Date.now(), text: 'output open: Thresh at 44100 Hz, 2 ch' }];
+    await tick(1000);
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    });
+    expect(box().textContent).toContain('output open: Thresh');
+  });
 
-    expect(container.querySelector('pre')!.textContent).toContain('output open: Thresh');
+  it('stays where the reader scrolled to when new lines arrive', async () => {
+    render(createElement(DebugLogs));
+    await tick(0);
+    Object.defineProperties(box(), { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
+    box().scrollTop = 100;
+    lines = [...lines, { at: Date.now(), text: 'later' }];
+    await tick(1000);
+
+    expect(box().scrollTop).toBe(100);
   });
 
   it('says when nothing was logged and disables Copy', async () => {
     lines = [];
-    const { container } = render(createElement(DebugLogs));
-
-    await toggle(container.querySelector('details')!);
+    render(createElement(DebugLogs));
+    await tick(0);
 
     expect(screen.getByText('Nothing logged yet.')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Copy' }).disabled).toBe(true);

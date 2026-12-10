@@ -330,18 +330,19 @@ input[type='range']:hover::-webkit-slider-thumb,
   width: 14px;
   height: 14px;
 }
-.logs summary {
-  width: fit-content;
-  cursor: pointer;
-  font-size: 17px;
-  font-weight: 650;
-}
-.logs[open] summary {
+.logs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
+}
+.logs-head h2 {
+  margin: 0;
 }
 .logs pre {
   max-height: 260px;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 10px 12px;
   overflow: auto;
   border-radius: 8px;
