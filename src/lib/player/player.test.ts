@@ -281,6 +281,19 @@ describe('player', () => {
     expect(await p.getState().playRoute(async () => [])).toBe('empty');
   });
 
+  it('a card Play that answers after the user moved to another track changes nothing', async () => {
+    const p = make();
+    let answer!: (l: Track[]) => void;
+
+    await p.getState().play(list(3), 0, false);
+    const slow = p.getState().playRoute(() => new Promise<Track[]>((r) => (answer = r)));
+
+    await p.getState().next();
+    answer(list(9));
+    expect(await slow).toBe('stale');
+    expect([queueOf(p.getState()).length, p.getState().current]).toEqual([3, 1]);
+  });
+
   it('a pause is not undone by a status asked for before it', async () => {
     const p = make();
 

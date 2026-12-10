@@ -107,7 +107,7 @@ function TrackList({
   useEffect(() => {
     const el = list.current;
 
-    if (!follow || !el) return;
+    if (!follow || !el || el.classList.contains('reordering')) return;
     const top = Math.max(0, at - 1) * H;
     const jump = first.current || still || Math.abs(top - el.scrollTop) > el.clientHeight;
 

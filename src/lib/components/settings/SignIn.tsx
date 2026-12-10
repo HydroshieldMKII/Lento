@@ -27,7 +27,7 @@ export default function SignIn({ onsave, onstart }: Props) {
     const run = live.current;
 
     setPhase({ at: 'connecting', name: server.name });
-    let last = '';
+    let last = 'it has no secure address';
 
     for (const url of server.uris) {
       last = (await onsave({ url, token: server.token })) ?? '';

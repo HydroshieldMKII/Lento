@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { serve, state, track } from '../../test/plex';
 import { createPlayerStore } from '../player/player';
 import { AppProvider } from '../app/provider';
@@ -127,6 +127,24 @@ describe('TrackList', () => {
     expect(first.isConnected).toBe(true);
   });
 
+  it('does not follow the playing track while a row is being dragged', () => {
+    const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+
+    const ui = (currentKey: string) =>
+      createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey, currentIndex: null, onplay: () => {}, onmove: () => {}, follow: true }));
+
+    const view = render(ui('3'));
+    const list = screen.getByRole('list');
+    const scrolled = vi.spyOn(list, 'scrollTo');
+    const row = screen.getAllByRole('listitem')[5]!.querySelector('.row')!;
+
+    fireEvent.pointerDown(row, { button: 0, clientY: 100 });
+    fireEvent.pointerMove(row, { buttons: 1, clientY: 130 });
+    expect(list.classList.contains('reordering')).toBe(true);
+    view.rerender(ui('200'));
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
   it('registers its anchor only when it is the main list', async () => {
     const slot: { current: Anchor | null } = { current: null };
     const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
@@ -231,6 +249,31 @@ describe('Lyrics', () => {
     view.rerender(ui(15));
     expect(fill()).toEqual([1, 1, 1, 1, 0.375, 0]);
     expect([...document.querySelectorAll('.dots')].map((d) => d.classList.contains('gone'))).toEqual([true, false]);
+  });
+
+  it('returns to the current line when the browse hold ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const client = createQueryClient();
+
+    render(
+      createElement(
+        AppProvider,
+        null,
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(SharedContext, { value: shared }, createElement(Lyrics, { track: track('1'), position: 6, onseek: () => {} })),
+        ),
+      ),
+    );
+
+    const list = (await screen.findByText('second line')).closest('ol')!;
+
+    fireEvent.wheel(list);
+    list.scrollTop = 300;
+    await act(() => vi.advanceTimersByTimeAsync(4100));
+    await waitFor(() => expect(list.scrollTop).toBe(0));
   });
 
   it('scrolls back to the top when the position returns before the first line', async () => {

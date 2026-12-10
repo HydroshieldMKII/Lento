@@ -76,6 +76,14 @@ describe('SignIn', () => {
     expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
   });
 
+  it('says why a server with no secure address cannot be reached', async () => {
+    answer = [{ name: 'Far', token: 'tf', uris: [] }];
+    await begin();
+    await wait(2000);
+
+    expect(screen.getByRole('alert').textContent).toBe('Could not reach Far: it has no secure address');
+  });
+
   it('lets the user choose between several servers', async () => {
     answer = servers;
     await begin();

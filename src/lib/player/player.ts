@@ -132,6 +132,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         const cfg = getCfg();
 
         if (!cfg) return;
+        ++asked;
         if (pos !== get().current || at === 0) ended();
         set((s) => ({ current: pos, status: { ...s.status, position: at }, pending: { index: pos, at } }));
         ++cmds;

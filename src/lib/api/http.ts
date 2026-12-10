@@ -3,7 +3,8 @@ import type { Cfg, Container, Track } from './types';
 
 export const base = (cfg: Cfg) => cfg.url.replace(/\/+$/, '');
 type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';
-export const onServer = (path: unknown) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
+const onServer = (path: unknown) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
+
 export const api = <T>(cfg: Cfg, path: string, method: Method = 'GET') =>
   onServer(path) ? invoke<Container<T>>('plex', { url: base(cfg) + path, token: cfg.token, method }) : Promise.reject(new Error(`not a server path: ${path}`));
 export const items = <T>(r: Container<T>): T[] => r?.MediaContainer?.Metadata ?? [];
@@ -17,7 +18,7 @@ export const coverSrc = (cfg: Cfg, path: string, px: number) => `${convertFileSr
 
 export const playable = (list: Track[]) => list.filter((t) => onServer(t.Media?.[0]?.Part?.[0]?.key));
 
-export const perServer = <T>(load: (cfg: Cfg) => Promise<T>) => {
+const perServer = <T>(load: (cfg: Cfg) => Promise<T>) => {
   let memo: { url: string; p: Promise<T> } | null = null;
 
   const get = (cfg: Cfg) => {

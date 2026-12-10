@@ -16,7 +16,6 @@ const initialRect = { width: 800, height: 800 };
 
 export const sizing = {
   initialRect,
-  // jsdom and hidden scrollers report no size; keep the initial one
   observeElementRect: (v: Scroller, cb: (r: { width: number; height: number }) => void) => observeElementRect(v, (r) => cb(r.height ? r : initialRect)),
 };
 

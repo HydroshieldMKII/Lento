@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { loadLyrics, type Lyrics as Text, type Track } from '../../api';
 import { useShared } from '../../app/context';
 import { glide, reduced } from '../../ui';
@@ -53,13 +53,18 @@ export default function Lyrics({ track, position, onseek }: Props) {
   const browsing = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stop = useRef(() => {});
   const placed = useRef(false);
+  const [held, setHeld] = useState(0);
 
   const hold = () => {
     stop.current();
     pausedUntil.current = Date.now() + 4000;
     listRef.current?.classList.add('browsing');
     clearTimeout(browsing.current);
-    browsing.current = setTimeout(() => listRef.current?.classList.remove('browsing'), 4000);
+
+    browsing.current = setTimeout(() => {
+      listRef.current?.classList.remove('browsing');
+      if (lyrics?.timed) setHeld((n) => n + 1);
+    }, 4000);
   };
 
   const seek = (at: number) => {
@@ -95,7 +100,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
     }
 
     stop.current = glide(list, to);
-  }, [now]);
+  }, [now, held]);
 
   if (lyrics) {
     return (
