@@ -140,7 +140,7 @@ describe('App editing', () => {
     state.fail = null;
     fireEvent.input(screen.getByLabelText('Plex token'), { target: { value: 't2' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!);
-    await screen.findByText('Mix');
+    await screen.findByText('Connection successful');
     expect((JSON.parse(localStorage.getItem('cfg')!) as { token: string }).token).toBe('t2');
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();

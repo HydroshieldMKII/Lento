@@ -8,7 +8,9 @@ const EVERY = 2000;
 const GIVE_UP = 5 * 60 * 1000;
 const now = () => Date.now();
 
-export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string | null> }) {
+type Props = { onsave: (c: Cfg) => Promise<string | null>; onstart: () => void };
+
+export default function SignIn({ onsave, onstart }: Props) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(0);
@@ -29,7 +31,13 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
 
     for (const url of server.uris) {
       last = (await onsave({ url, token: server.token })) ?? '';
-      if (run !== live.current || !last) return;
+      if (run !== live.current) return;
+
+      if (!last) {
+        setPhase({ at: 'idle' });
+
+        return;
+      }
     }
 
     setPhase({ at: 'error', text: `Could not reach ${server.name}: ${last}` });
@@ -63,6 +71,7 @@ export default function SignIn({ onsave }: { onsave: (c: Cfg) => Promise<string 
 
   async function start() {
     stop();
+    onstart();
     const run = live.current;
 
     try {

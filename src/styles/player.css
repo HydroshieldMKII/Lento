@@ -315,6 +315,21 @@ input[type='range']:hover::-webkit-slider-thumb,
   color: var(--danger);
   font-size: 12.5px;
 }
+.form-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 16px;
+  color: var(--ok);
+  font-size: 12.5px;
+}
+.form-ok:empty {
+  margin: 0;
+}
+.form-ok svg {
+  width: 14px;
+  height: 14px;
+}
 .form-actions {
   display: flex;
   justify-content: flex-end;

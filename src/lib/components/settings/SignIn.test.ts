@@ -14,11 +14,13 @@ let checks: number;
 
 const onsave = vi.fn<(c: { url: string; token: string }) => Promise<string | null>>(async () => null);
 
+const onstart = vi.fn();
+
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function begin() {
-  render(createElement(SignIn, { onsave }));
+  render(createElement(SignIn, { onsave, onstart }));
   click('Sign in with Plex');
   await wait(0);
 }
@@ -153,5 +155,22 @@ describe('SignIn', () => {
     await begin();
 
     expect(screen.getByRole('alert').textContent).toBe('Sign-in failed: no network');
+  });
+
+  it('returns to the sign-in button after connecting', async () => {
+    answer = [servers[0]];
+    onsave.mockResolvedValue(null);
+    await begin();
+    await wait(2000);
+
+    expect(onsave).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
+  });
+
+  it('tells Settings when a new sign-in starts', async () => {
+    onstart.mockClear();
+    await begin();
+
+    expect(onstart).toHaveBeenCalledOnce();
   });
 });

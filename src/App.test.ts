@@ -16,6 +16,8 @@ describe('App navigation', () => {
     fireEvent.input(screen.getByLabelText('Server URL'), { target: { value: 'http://plex' } });
     fireEvent.input(screen.getByLabelText('Plex token'), { target: { value: 't' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!);
+    await screen.findByText('Connection successful');
+    fireEvent.click(nav('Playlists'));
     await screen.findByText('Mix');
     expect(JSON.parse(localStorage.getItem('cfg')!)).toEqual(cfg);
     expect(sent('set_server').at(-1)?.args).toEqual({ url: 'http://plex', token: 't' });

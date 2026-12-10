@@ -1,3 +1,4 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { createStore } from 'zustand/vanilla';
 import { LABELS, routeKey, type Cfg, type Playlist, type Route, type Sort, type Track } from '../api';
 import { trackOf, type PlayerStore } from '../player/player';
@@ -29,6 +30,7 @@ export type AppState = {
   notice: string;
   played: Record<string, number>;
   theme: Theme;
+  scale: number;
   volume: number;
   muted: boolean;
   navId: number;
@@ -52,6 +54,7 @@ export type AppState = {
   show: (text: string, ms?: number) => void;
   markPlayed: (key: string) => void;
   setTheme: (theme: Theme) => void;
+  setScale: (scale: number) => void;
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -66,8 +69,13 @@ export function titleOf(r: Route) {
 
 export const playlistOf = (r: Route) => ('playlist' in r ? r.playlist : null);
 
+const zoom = async (scale: number) => getCurrentWebview().setZoom(scale);
+
 export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const scale = readPref('scale');
+
+  zoom(scale).catch(() => {});
 
   return createStore<AppState>()((set, get) => {
     const bump = (navKind: AppState['navKind']) => ({ navId: get().navId + 1, navKind });
@@ -109,6 +117,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       notice: '',
       played: readPref('played'),
       theme: readPref('theme'),
+      scale,
       volume: readPref('volume'),
       muted: false,
       navId: 0,
@@ -202,6 +211,12 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       setTheme: (theme) => {
         set({ theme });
         writePref('theme', theme);
+      },
+
+      setScale: (scale) => {
+        set({ scale });
+        writePref('scale', scale);
+        zoom(scale).catch(() => {});
       },
     };
   });

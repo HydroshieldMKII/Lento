@@ -153,14 +153,18 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
 
       const { page, cfg: old, route } = app.getState();
 
-      if (old?.url !== next.url || old.token !== next.token) player.getState().clear();
+      const changed = old?.url !== next.url || old.token !== next.token;
+
+      if (changed) player.getState().clear();
       app.setState({ cfg: next });
       forgetServer();
       forgetLibrary(client);
       writePref('cfg', next);
       invoke('token_save', { token: next.token }).catch(() => {});
-      if (page !== 'settings') app.getState().open(route);
-      else app.getState().nav('playlists');
+      if (page !== 'settings') {
+        if (changed) app.getState().nav('playlists');
+        else app.getState().open(route);
+      } else if (changed) app.setState({ trail: [], ahead: [], root: 'playlists', route: { view: 'playlists' }, sort: null, gridQuery: '' });
 
       return null;
     },
