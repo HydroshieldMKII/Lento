@@ -9,6 +9,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Time;
 
 use super::download::Dl;
+use super::resample::Resampler;
 
 pub(super) struct Dec {
     format: Box<dyn FormatReader>,
@@ -18,6 +19,7 @@ pub(super) struct Dec {
     pub(super) channels: usize,
     pub(super) dl: Option<Arc<Dl>>,
     pub(super) prefetched: Vec<String>,
+    pub(super) resample: Option<Resampler>,
     skip: u64,
     done: bool,
 }
@@ -49,7 +51,7 @@ pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, St
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), skip, done })
+    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), resample: None, skip, done })
 }
 
 pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
@@ -70,6 +72,9 @@ pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
                 d.skip -= early as u64;
                 if d.channels == 1 {
                     *out = out.iter().flat_map(|&s| [s, s]).collect();
+                }
+                if let Some(r) = d.resample.as_mut() {
+                    r.run(out);
                 }
                 return true;
             }

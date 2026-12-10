@@ -44,7 +44,7 @@ pub fn start(app: &AppHandle) -> Media {
             })?;
             Ok(c)
         })
-        .inspect_err(|e| eprintln!("media center unavailable: {e:?}"))
+        .inspect_err(|e| crate::log::log(format!("media center unavailable: {e:?}")))
         .ok();
     Media { controls: Mutex::new(controls), seq: AtomicU64::new(0) }
 }

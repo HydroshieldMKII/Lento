@@ -44,7 +44,7 @@ fn queue_swaps_only_inside_the_heard_track() {
     let mut e = engine(&["a", "b", "c"], 1);
     assert_eq!(e.can_swap(&urls(&["c", "b", "a"]), 1), None, "no decoder: restart");
     e.dec = Some(open_decoder(Box::new(Cursor::new(wav(44_100, 16, 2, &[0; 400]))), 0.0).unwrap());
-    e.sh.marks.lock().unwrap().push(Mark { index: 1, frame: 0, offset: 0.0, rate: 44_100 });
+    e.sh.marks.lock().unwrap().push(Mark { index: 1, frame: 0, offset: 0.0, rate: 44_100, source: 44_100 });
     assert_eq!(e.can_swap(&urls(&["c", "b", "a"]), 1), Some((0, 1)));
     assert_eq!(e.can_swap(&urls(&["b", "c", "a"]), 0), Some((0, 0)));
     assert_eq!(e.can_swap(&urls(&["a", "c", "b"]), 1), None, "another track at index");
@@ -57,10 +57,10 @@ fn queue_swaps_only_inside_the_heard_track() {
 fn a_queue_edit_while_the_next_track_is_buffered_keeps_playing() {
     let mut e = engine(&["a", "b", "c"], 1);
     e.dec = Some(open_decoder(Box::new(Cursor::new(wav(100, 16, 2, &[0; 400]))), 0.0).unwrap());
-    e.sh.marks
-        .lock()
-        .unwrap()
-        .extend([Mark { index: 0, frame: 0, offset: 10.0, rate: 100 }, Mark { index: 1, frame: 100, offset: 0.0, rate: 100 }]);
+    e.sh.marks.lock().unwrap().extend([
+        Mark { index: 0, frame: 0, offset: 10.0, rate: 100, source: 100 },
+        Mark { index: 1, frame: 100, offset: 0.0, rate: 100, source: 100 },
+    ]);
     e.sh.played.store(50, Relaxed);
     e.sh.end.store(u64::MAX, Relaxed);
     assert_eq!(e.can_swap(&urls(&["a", "b", "x"]), 0), Some((0, 1)), "next track unchanged: swap");
@@ -68,7 +68,7 @@ fn a_queue_edit_while_the_next_track_is_buffered_keeps_playing() {
     assert_eq!(e.can_swap(&urls(&["a", "x", "b"]), 0), None, "next track changed: restart");
     assert_eq!(e.heard_at(&urls(&["a", "x", "b"]), 0), Some(10.5), "restart where the device is, not where the page last looked");
     assert_eq!(e.heard_at(&urls(&["x"]), 0), None);
-    e.sh.marks.lock().unwrap().push(Mark { index: 2, frame: 120, offset: 0.0, rate: 100 });
+    e.sh.marks.lock().unwrap().push(Mark { index: 2, frame: 120, offset: 0.0, rate: 100, source: 100 });
     assert_eq!(e.can_swap(&urls(&["a", "b", "c"]), 0), None, "two tracks ahead: restart");
 }
 
@@ -82,7 +82,7 @@ fn a_crash_while_decoding_is_reported_and_the_engine_lives_on() {
     let armed = Arc::new(AtomicBool::new(false));
     e.dec = Some(open_decoder(Box::new(Boom(Cursor::new(wav(48_000, 24, 2, &data)), armed.clone())), 0.0).unwrap());
     armed.store(true, SeqCst);
-    sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 48_000 });
+    sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 48_000, source: 48_000 });
     let worker = thread::spawn(move || e.run());
     until("the crash to be reported", || sh.error.lock().unwrap().is_some());
     assert_eq!(sh.error.lock().unwrap().as_deref(), Some("could not play this file"));
@@ -119,7 +119,7 @@ fn silent_track_does_not_loop() {
     let mut d = open_decoder(Box::new(Cursor::new(wav(44_100, 16, 2, &[]))), 0.0).unwrap();
     d.prefetched = urls(&["a", "a"]);
     e.dec = Some(d);
-    e.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100 });
+    e.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100, source: 44_100 });
     e.decode();
     assert!(e.dec.is_none());
     assert_eq!(e.sh.end.load(Relaxed), 0, "queue should have ended");
@@ -167,4 +167,21 @@ fn a_download_failing_mid_track_is_reported() {
     }
     let error = e.sh.error.lock().unwrap().clone().unwrap();
     assert!(error.starts_with("download failed: "), "{error}");
+}
+
+#[test]
+fn converts_only_when_the_output_runs_at_another_rate() {
+    let files = serve_files(vec![super::silence(48_000, 0.1), super::silence(44_100, 0.1)]);
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| {
+        let mut out = fake_device(sh, 44_100, c);
+        out.want = r;
+        Ok(out)
+    });
+    e.queue = files;
+    e.open(0, 0.0).unwrap();
+    assert!(e.dec.as_ref().unwrap().resample.is_some());
+    let mark = e.sh.marks.lock().unwrap().pop().unwrap();
+    assert_eq!((mark.rate, mark.source), (44_100, 48_000));
+    e.open(1, 0.0).unwrap();
+    assert!(e.dec.as_ref().unwrap().resample.is_none());
 }

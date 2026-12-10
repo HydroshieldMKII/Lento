@@ -22,7 +22,7 @@ fn status_reports_busy_and_ended() {
     p.send(Cmd::Stop);
     until("the stop to be handled", || !p.status().busy);
     assert!(!p.status().ended, "nothing was played");
-    p.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100 });
+    p.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100, source: 44_100 });
     p.sh.end.store(0, Relaxed);
     assert!(p.status().ended);
     p.sh.busy.store(1, SeqCst);
@@ -321,4 +321,21 @@ fn plays_over_http_on_the_device() {
     assert_eq!(p.audio_info().output.map(|o| o.rate), Some(rate));
     thread::sleep(Duration::from_millis(900));
     assert_eq!(p.status().index, None, "queue should have ended");
+}
+
+#[test]
+fn converts_a_track_the_device_cannot_play_at_its_own_rate() {
+    let urls = serve_files(vec![silence(48_000, 0.5), silence(44_100, 0.5)]);
+    let p = Player::with_output(|sh, r, c| {
+        let mut out = fake_device(sh, 44_100, c);
+        out.want = r;
+        Ok(out)
+    });
+    play(&p, &urls, 0, 0.0);
+    until("the 48 kHz track", || p.status().index == Some(0));
+    assert_eq!(p.status().rate, 48_000, "the source rate is reported");
+    assert_eq!(p.audio_info().output.map(|o| o.rate), Some(44_100));
+    until("halfway", || p.status().position > 0.2);
+    until("the 44.1 kHz track", || p.status().index == Some(1));
+    until("the end", || p.status().ended);
 }

@@ -19,6 +19,7 @@ pub(super) struct Out {
     _device: Box<dyn Any + Send>,
     prod: rtrb::Producer<f32>,
     pub(super) rate: u32,
+    pub(super) want: u32,
     pub(super) channels: usize,
 }
 
@@ -26,7 +27,7 @@ impl Out {
     pub(super) fn new(sh: &Arc<Shared>, device: Box<dyn Any + Send>, prod: rtrb::Producer<f32>, info: Output) -> Self {
         let (rate, channels) = (info.rate, info.channels);
         *sh.output.lock().unwrap() = Some(info);
-        Self { sh: sh.clone(), _device: device, prod, rate, channels }
+        Self { sh: sh.clone(), _device: device, prod, rate, want: rate, channels }
     }
 
     pub(super) fn push(&mut self, pending: &mut Vec<f32>) -> u64 {

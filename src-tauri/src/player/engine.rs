@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use super::decode::{Dec, next_samples, open_decoder};
 use super::download::{Cache, Reader};
 use super::output::{Open, Out};
+use super::resample::Resampler;
 use super::{Cmd, Mark, Shared};
+use crate::log::log;
 
 const GRACE: Duration = Duration::from_millis(500);
 
@@ -133,6 +135,7 @@ impl Engine {
         self.next_cmd = None;
         self.cache = Cache::default();
         self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
+        log("the player crashed on this file");
         *self.sh.error.lock().unwrap() = Some("could not play this file".into());
         if std::mem::take(&mut self.handling) {
             self.done_with_cmd();
@@ -145,6 +148,7 @@ impl Engine {
         self.pending.clear();
         self.out = None;
         self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
+        log(format!("audio output lost: {e}"));
         *self.sh.error.lock().unwrap() = Some(format!("audio output: {e}"));
         true
     }
@@ -222,6 +226,7 @@ impl Engine {
         if let Err(e) = r {
             if self.next_cmd.is_none() && self.sh.cmds.load(SeqCst) == 0 {
                 self.opening = None;
+                log(format!("playback stopped: {e}"));
                 *self.sh.error.lock().unwrap() = Some(e);
             }
             self.sh.end.store(self.written, Relaxed);
@@ -241,8 +246,13 @@ impl Engine {
         }
         .map_err(|e| dl.buf.lock().unwrap().error.clone().map_or(e, |d| format!("download failed: {d}")))?;
         dec.dl = Some(dl);
-        self.output(dec.rate, dec.channels.max(2))?;
-        self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate: dec.rate });
+        let channels = dec.channels.max(2);
+        self.output(dec.rate, channels)?;
+        let rate = self.out.as_ref().map_or(dec.rate, |o| o.rate);
+        if rate != dec.rate {
+            dec.resample = Some(Resampler::new(dec.rate, rate, channels));
+        }
+        self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate, source: dec.rate });
         *self.sh.error.lock().unwrap() = None;
         self.index = index;
         self.dec = Some(dec);
@@ -292,7 +302,7 @@ impl Engine {
     }
 
     fn output(&mut self, rate: u32, channels: usize) -> Result<(), String> {
-        if self.out.as_ref().is_some_and(|o| o.rate == rate && o.channels == channels) {
+        if self.out.as_ref().is_some_and(|o| o.want == rate && o.channels == channels) {
             return Ok(());
         }
         let mut drained: Option<Instant> = None;

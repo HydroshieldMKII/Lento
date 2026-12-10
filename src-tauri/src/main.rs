@@ -1,3 +1,4 @@
+mod log;
 mod media;
 mod player;
 mod plex;
@@ -106,6 +107,7 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
             audio_info,
             set_output_device,
             audio_devices,
+            log::logs,
             media::media_track,
             media::media_state
         ])

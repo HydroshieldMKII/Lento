@@ -2,7 +2,10 @@ use super::{request, unreachable};
 
 #[tauri::command]
 pub async fn plex(url: String, token: String, method: Option<String>) -> Result<tauri::ipc::Response, String> {
-    Ok(tauri::ipc::Response::new(fetch_json(&url, &token, method.as_deref()).await?))
+    let body = fetch_json(&url, &token, method.as_deref())
+        .await
+        .inspect_err(|e| crate::log::log(format!("plex {}: {e}", url.split('?').next().unwrap_or_default())))?;
+    Ok(tauri::ipc::Response::new(body))
 }
 
 async fn fetch_json(url: &str, token: &str, method: Option<&str>) -> Result<String, String> {

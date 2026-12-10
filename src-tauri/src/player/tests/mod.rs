@@ -3,6 +3,7 @@ mod download;
 mod engine;
 mod output;
 mod player;
+mod resample;
 mod system;
 
 use std::io::{self, Read, Seek, SeekFrom, Write};

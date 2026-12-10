@@ -4,6 +4,7 @@ mod download;
 mod engine;
 mod output;
 mod queue;
+mod resample;
 mod system;
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,7 @@ struct Mark {
     frame: u64,
     offset: f64,
     rate: u32,
+    source: u32,
 }
 
 #[derive(Default)]
@@ -127,7 +129,7 @@ impl Player {
             ended: !busy && !marks.is_empty() && played >= self.sh.end.load(Relaxed),
             index: mark.map(|m| m.index),
             position: mark.map_or(0.0, |m| m.offset + (played - m.frame) as f64 / f64::from(m.rate)),
-            rate: mark.map_or(0, |m| m.rate),
+            rate: mark.map_or(0, |m| m.source),
             paused: self.sh.paused.load(Relaxed),
             error: self.sh.error.lock().unwrap().clone(),
         }

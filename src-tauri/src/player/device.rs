@@ -5,20 +5,37 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use super::output::{Fade, Out, Output, fill, ring};
 use super::{Found, Shared};
+use crate::log::log;
 
 pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, String> {
     let host = cpal::default_host();
     let chosen = sh.device.lock().unwrap().clone().and_then(|s| s.parse::<cpal::DeviceId>().ok()).and_then(|id| host.device_by_id(&id));
-    if let Some(device) = chosen
-        && let Ok(out) = build(sh, &host, device, rate, channels)
-    {
-        return Ok(out);
+    if let Some(device) = chosen {
+        match start(sh, &host, &device, rate, channels) {
+            Ok(out) => return Ok(out),
+            Err(e) => log(format!("chosen output failed, trying the system default: {e}")),
+        }
     }
     let device = host.default_output_device().ok_or("no audio output device")?;
-    build(sh, &host, device, rate, channels)
+    start(sh, &host, &device, rate, channels).inspect_err(|e| log(format!("output failed: {e}")))
 }
 
-fn build(sh: &Arc<Shared>, host: &cpal::Host, device: cpal::Device, rate: u32, channels: usize) -> Result<Out, String> {
+fn start(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, channels: usize) -> Result<Out, String> {
+    let first = match build(sh, host, device, rate, channels) {
+        Ok(out) => return Ok(out),
+        Err(e) => e,
+    };
+    let native = device.default_output_config().map_err(|e| format!("{first}; {e}"))?.sample_rate();
+    if native == rate {
+        return Err(first);
+    }
+    let mut out = build(sh, host, device, native, channels).map_err(|e| format!("{first}; {e}"))?;
+    log(format!("{first}; converting {rate} Hz to {native} Hz"));
+    out.want = rate;
+    Ok(out)
+}
+
+fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, channels: usize) -> Result<Out, String> {
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
@@ -29,7 +46,7 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: cpal::Device, rate: u32, c
             move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&play, &mut cons, channels, out, &mut fade),
             move |e| match e.kind() {
                 cpal::ErrorKind::DeviceNotAvailable => *lost.lost.lock().unwrap() = Some(e.to_string()),
-                _ => eprintln!("audio output: {e}"),
+                _ => log(format!("audio output: {e}")),
             },
             Some(Duration::from_secs(5)),
         )
@@ -41,6 +58,7 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: cpal::Device, rate: u32, c
         rate,
         channels,
     };
+    log(format!("output open: {} at {rate} Hz, {channels} ch", info.device));
     Ok(Out::new(sh, Box::new(stream), prod, info))
 }
 
