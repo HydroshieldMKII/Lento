@@ -188,6 +188,22 @@ describe('App player', () => {
       expect(sent('play')).toHaveLength(plays + 1);
     });
 
+    it('finds the scroller once per drag and skips unchanged moves', async () => {
+      const queue = await open();
+      const second = queue.getByText('Song 2').closest('button')!;
+
+      fireEvent.pointerDown(second, { button: 0, buttons: 1, clientY: 100 });
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 160 });
+      const style = vi.spyOn(window, 'getComputedStyle');
+
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 161 });
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 162 });
+      expect(style).not.toHaveBeenCalled();
+      fireEvent.pointerUp(second, { clientY: 162 });
+      expect(sent('queue')).toHaveLength(1);
+      style.mockRestore();
+    });
+
     it('ends a drag that lost its pointer release, and a click still plays', async () => {
       const { second, plays } = await dragged(0);
 
