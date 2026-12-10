@@ -251,3 +251,26 @@ fn the_last_track_stays_reported_while_the_output_reopens_for_the_next_rate() {
     assert!(MARKED.load(SeqCst));
     assert_eq!(e.sh.marks.lock().unwrap().iter().map(|m| m.index).collect::<Vec<_>>(), [1]);
 }
+
+#[test]
+fn a_new_output_forgets_where_the_old_one_ended() {
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = serve_files(vec![super::silence(44_100, 0.1), super::silence(48_000, 0.1)]);
+    e.open(0, 0.0).unwrap();
+    e.sh.end.store(5, Relaxed);
+    e.open(1, 0.0).unwrap();
+    assert_eq!(e.sh.end.load(Relaxed), u64::MAX, "the next track would read as ended after 5 frames");
+}
+
+#[test]
+fn the_same_device_again_resumes_a_track_its_command_interrupted() {
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = serve_files(vec![super::silence(8_000, 1.0)]);
+    e.open(0, 0.0).unwrap();
+    e.dec = None;
+    e.sh.cmds.fetch_add(1, SeqCst);
+    tx.send(Cmd::Device(None)).unwrap();
+    e.step();
+    assert!(e.dec.is_some(), "the track stopped for good");
+}

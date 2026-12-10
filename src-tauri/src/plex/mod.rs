@@ -13,13 +13,23 @@ pub use art::{Server, cached_art, cover, image_type, is_cover_of, key, prune_art
 const CONNECT: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-static CLIENT: LazyLock<reqwest::Client> =
-    LazyLock::new(|| reqwest::Client::builder().connect_timeout(CONNECT).timeout(TIMEOUT).build().expect("HTTP client"));
+static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder().connect_timeout(CONNECT).timeout(TIMEOUT).redirect(same_host()).build().expect("HTTP client")
+});
 
 static CLIENT_ID: OnceLock<String> = OnceLock::new();
 
-pub static BLOCKING: LazyLock<reqwest::blocking::Client> =
-    LazyLock::new(|| reqwest::blocking::Client::builder().connect_timeout(CONNECT).timeout(TIMEOUT).build().expect("HTTP client"));
+pub static BLOCKING: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
+    reqwest::blocking::Client::builder().connect_timeout(CONNECT).timeout(TIMEOUT).redirect(same_host()).build().expect("HTTP client")
+});
+
+fn same_host() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|a| {
+        let from = a.previous().first().cloned();
+        let safe = from.is_some_and(|f| f.host_str() == a.url().host_str() && (f.scheme() == "http" || a.url().scheme() == "https"));
+        if safe && a.previous().len() < 10 { a.follow() } else { a.stop() }
+    })
+}
 
 pub fn set_client_id(id: String) {
     let _ = CLIENT_ID.set(id);

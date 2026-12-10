@@ -86,7 +86,6 @@ impl Cache {
         self.0.iter().map(|(_, d)| d.buf.lock().unwrap().bytes.len()).sum()
     }
 
-    // A second track is fetched ahead only with half the budget free, so it cannot push out the one playing.
     pub(super) fn roomy(&self, after: &str) -> bool {
         self.0.iter().any(|(u, d)| u == after && d.buf.lock().unwrap().done) && self.size() < CACHE_BYTES / 2
     }

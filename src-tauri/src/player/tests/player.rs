@@ -339,3 +339,18 @@ fn converts_a_track_the_device_cannot_play_at_its_own_rate() {
     until("the 44.1 kHz track", || p.status().index == Some(1));
     until("the end", || p.status().ended);
 }
+
+#[test]
+fn a_device_change_does_not_retry_a_track_that_crashed_the_player() {
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    let urls = serve_files(vec![silence(8_000, 1.0)]);
+    let p = Player::with_output(|_, _, _| {
+        OPENS.fetch_add(1, SeqCst);
+        panic!("the device crashed")
+    });
+    play(&p, &urls, 0, 0.0);
+    until("the crash", || p.status().error.is_some());
+    p.send(Cmd::Device(Some("other".into())));
+    until("the device change", || !p.status().busy);
+    assert_eq!(OPENS.load(SeqCst), 1, "the crashing track was tried again");
+}

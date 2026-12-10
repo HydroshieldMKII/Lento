@@ -1,3 +1,5 @@
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
@@ -27,13 +29,13 @@ fn action(e: &MediaControlEvent) -> Option<(&'static str, f64)> {
     })
 }
 
-fn bus_name(pid: u32) -> String {
-    format!("lento.instance{pid}")
+fn bus_name() -> String {
+    format!("lento.instance{:016x}", RandomState::new().hash_one(()))
 }
 
 pub fn start(app: &AppHandle) -> Media {
     let app = app.clone();
-    let name = bus_name(std::process::id());
+    let name = bus_name();
     let controls = MediaControls::new(PlatformConfig { display_name: "Lento", dbus_name: &name, hwnd: None })
         .and_then(|mut c| {
             c.attach(move |e| {
@@ -151,8 +153,9 @@ mod tests {
 
     #[test]
     fn each_running_copy_gets_its_own_media_center_name() {
-        assert_eq!(bus_name(42), "lento.instance42");
-        assert_ne!(bus_name(1), bus_name(2));
+        let (a, b) = (bus_name(), bus_name());
+        assert!(a.starts_with("lento.instance") && a.len() == 30, "{a}");
+        assert_ne!(a, b);
     }
 
     #[test]

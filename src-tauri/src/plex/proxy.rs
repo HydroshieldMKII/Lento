@@ -85,6 +85,13 @@ mod tests {
     }
 
     #[test]
+    fn the_token_does_not_follow_a_redirect_to_another_host() {
+        let elsewhere = serve(ok("application/json", "{}")).replace("127.0.0.1", "localhost");
+        let moved = serve(format!("HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\nContent-Length: 0\r\n\r\n"));
+        assert_eq!(fetch(&moved, None), Err("the server answered 302 Found".into()));
+    }
+
+    #[test]
     fn an_html_reply_is_an_error() {
         assert!(reply(ok("text/html", "<html></html>")).unwrap_err().contains("unexpected reply"));
     }

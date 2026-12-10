@@ -135,6 +135,7 @@ impl Engine {
         self.dec = None;
         self.pending.clear();
         self.next_cmd = None;
+        self.opening = None;
         self.cache = Cache::default();
         self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
         log("the player crashed on this file");
@@ -171,6 +172,13 @@ impl Engine {
     fn set_device(&mut self, id: Option<String>) {
         let mut device = self.sh.device.lock().unwrap();
         if *device == id {
+            drop(device);
+            if self.dec.is_none()
+                && self.sh.end.load(Relaxed) == u64::MAX
+                && let Some((index, at)) = self.heard()
+            {
+                self.restart(None, index, at);
+            }
             return;
         }
         *device = id;
@@ -327,6 +335,7 @@ impl Engine {
         let opened = (self.open_output)(&self.sh, rate, channels);
         self.written = 0;
         self.sh.played.store(0, Relaxed);
+        self.sh.end.store(u64::MAX, Relaxed);
         self.sh.marks.lock().unwrap().clear();
         self.out = Some(opened?);
         Ok(())
