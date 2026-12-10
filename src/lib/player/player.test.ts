@@ -5,6 +5,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: st
 import { createPlayerStore, queueOf, trackOf, type PlayerStore } from './player';
 import { mediaControls } from './media';
 import { createAppStore } from '../app/store';
+import { persistPlayer } from './persist';
+import { readPref } from '../prefs';
+import { track } from '../../test/plex';
 import type { Status, Track } from '../api';
 
 const inv = vi.mocked(invoke);
@@ -324,5 +327,46 @@ describe('player', () => {
     app.setState({ cfg: { url: 'http://other', token: 't' } });
     expect(sent()).toBe(2);
     stop();
+  });
+
+  it('keeps a large queue across restarts by saving only the media fields playback needs', async () => {
+    const media = (k: string) => [
+      {
+        audioCodec: 'flac',
+        audioChannels: 2,
+        bitrate: 1000,
+        id: 7,
+        container: 'flac',
+        Part: [
+          {
+            key: `/library/parts/${k}/file.flac`,
+            file: '/music/' + 'x'.repeat(60),
+            Stream: [
+              { streamType: 2, bitDepth: 24, codec: 'flac', displayTitle: 'y'.repeat(60) },
+              ...Array.from({ length: 9 }, (_, j) => ({
+                streamType: (j % 3) + 1 === 2 ? 4 : (j % 3) + 1,
+                codec: 'z'.repeat(60),
+                displayTitle: 'w'.repeat(60),
+              })),
+            ],
+          },
+        ],
+      },
+    ];
+
+    const many = Array.from({ length: 2500 }, (_, i) => track(String(i), { Media: media(String(i)) }));
+    const p = make();
+
+    localStorage.clear();
+    persistPlayer(p);
+    await p.getState().play(many, 0, false);
+
+    const saved = readPref('queue');
+
+    expect(saved).not.toBeNull();
+
+    expect(saved?.source?.[0]?.Media).toEqual([
+      { audioCodec: 'flac', audioChannels: 2, bitrate: 1000, Part: [{ key: '/library/parts/0/file.flac', Stream: [{ streamType: 2, bitDepth: 24 }] }] },
+    ]);
   });
 });

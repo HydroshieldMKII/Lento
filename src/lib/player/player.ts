@@ -20,8 +20,25 @@ const fields = [
   'ratingCount',
   'viewCount',
   'grandparentThumb',
-  'Media',
 ];
+
+const slim = (m: Track['Media']) => {
+  const x = m?.[0];
+
+  return (
+    x && [
+      {
+        audioCodec: x.audioCodec,
+        audioChannels: x.audioChannels,
+        bitrate: x.bitrate,
+        Part: x.Part?.slice(0, 1).map((p) => ({
+          key: p.key,
+          Stream: p.Stream?.filter((s) => s.streamType === 2).map((s) => ({ streamType: s.streamType, bitDepth: s.bitDepth })),
+        })),
+      },
+    ]
+  );
+};
 
 type Pending = { index: number; at: number; quiet?: boolean };
 
@@ -155,7 +172,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         return s.current == null
           ? null
           : {
-              source: s.source.map((t) => pick(t, fields)),
+              source: s.source.map((t) => ({ ...pick(t, fields), Media: slim(t.Media) })),
               fromLen: s.from.length,
               order: s.order,
               current: s.current,

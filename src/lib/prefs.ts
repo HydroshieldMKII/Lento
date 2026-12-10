@@ -44,7 +44,7 @@ const table = {
   'sort:grid': sort('recent'),
   'sort:artists': sort('title'),
   'sort:albums': sort('title'),
-  queue: json<Partial<Saved> | null>(null, 1_000_000),
+  queue: json<Partial<Saved> | null>(null, 2_000_000),
   at: def<number>({ parse: json(0).parse, format: String, max: 32 }),
   played: json<Record<string, number>>({}),
   cfg: json<Cfg | null>(null),
