@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from './lib/app/store';
 import { mount, player, row, start } from './test/app';
@@ -8,6 +8,9 @@ import { sent, serve, state } from './test/plex';
 beforeEach(() => serve());
 
 const bar = () => within(screen.getByRole('contentinfo', { name: 'Player' }));
+
+const shown = () => screen.findByRole('region', { name: 'Now playing' });
+const gone = () => waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
 
 const playing = async () => {
   await start();
@@ -222,14 +225,81 @@ describe('App player', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix');
     expect(screen.getByRole('region', { name: 'Now playing' })).toBeTruthy();
     expect(document.querySelector('.np-bg')?.classList.contains('still')).toBe(true);
+    fireEvent.mouseUp(window, { button: 3 });
+    await gone();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix');
+    fireEvent.mouseUp(window, { button: 4 });
+    await shown();
+    fireEvent.mouseUp(window, { button: 4 });
+    await screen.findByText('2001 · 3 tracks · 10 min');
   });
 
-  it('closes Now Playing with the mouse back button when there is no page to go back to', async () => {
+  it('closes Now Playing with the mouse back button and reopens it with forward', async () => {
     await playing();
     fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
-    await screen.findByRole('region', { name: 'Now playing' });
+    await shown();
     fireEvent.mouseUp(window, { button: 3 });
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
+    await gone();
+    await waitFor(() => expect(document.activeElement).toBe(bar().getByRole('button', { name: 'Now playing' })));
+    expect(screen.getByRole('button', { name: 'Back to Playlists' })).toBeTruthy();
+    fireEvent.mouseUp(window, { button: 4 });
+    await shown();
+  });
+
+  it('reopens Now Playing with forward after Escape or the close button', async () => {
+    await playing();
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    await shown();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await gone();
+    fireEvent.mouseUp(window, { button: 4 });
+    await shown();
+    fireEvent.click(screen.getByRole('button', { name: 'Close now playing' }));
+    await gone();
+    fireEvent.mouseUp(window, { button: 4 });
+    await shown();
+  });
+
+  it('keeps the pages ahead when Now Playing is opened and closed', async () => {
+    await playing();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
+    await waitFor(() => row('Mix'));
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    await shown();
+    fireEvent.mouseUp(window, { button: 3 });
+    await gone();
+    fireEvent.mouseUp(window, { button: 4 });
+    await shown();
+    fireEvent.mouseUp(window, { button: 4 });
+    await waitFor(() => row('Song 1'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix');
+  });
+
+  it('skips a Now Playing entry ahead when the track is gone', async () => {
+    await playing();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
+    await waitFor(() => row('Mix'));
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    await shown();
+    fireEvent.mouseUp(window, { button: 3 });
+    await gone();
+    act(() => player.getState().clear());
+    fireEvent.mouseUp(window, { button: 4 });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix'));
+  });
+
+  it('records one Now Playing entry however often it is closed', async () => {
+    await playing();
+    const app = createAppStore(null, player);
+    const here = { title: 'Playlists', anchor: 0 };
+
+    app.getState().openNow(0);
+    app.getState().back(here);
+    app.getState().openNow(0);
+    app.getState().back(here);
+    expect(app.getState()).toMatchObject({ nowOpen: false, ahead: [{ np: true }] });
+    app.getState().forward(here);
+    expect(app.getState()).toMatchObject({ nowOpen: true, ahead: [] });
   });
 
   it('answers keyboard shortcuts', async () => {

@@ -10,7 +10,7 @@ export function useMouseBackForward(navigation: Navigation) {
 
     if (e.button === 3 && nav.nowOpen && !nav.menu && !nav.ask) {
       e.preventDefault();
-      nav.closeNow();
+      navigation.back();
 
       return;
     }

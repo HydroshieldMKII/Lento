@@ -64,7 +64,7 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
   }, [nowShown, queueShown, nav.headingRef]);
 
   const player = store.getState();
-  const { closeNow, closeQueue, toggleQueue } = app.getState();
+  const { closeQueue, toggleQueue } = app.getState();
   const codec = (track?.Media?.[0]?.audioCodec ?? '').toUpperCase();
   const format = showFormat && track && status.rate ? `${codec} · ${status.rate / 1000} kHz` : '';
 
@@ -91,7 +91,7 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
           queue={queue}
           current={current}
           onjump={actions.jump}
-          onclose={closeNow}
+          onclose={nav.back}
           onmenu={actions.queueMenu}
           onmove={actions.move}
           onartist={actions.toArtist}

@@ -25,7 +25,7 @@ export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean
     }
 
     if (e.key === 'Escape' && nav.nowOpen) {
-      nav.closeNow();
+      navigation.back();
 
       return;
     }

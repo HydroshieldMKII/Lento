@@ -73,6 +73,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
     const bump = (navKind: AppState['navKind']) => ({ navId: get().navId + 1, navKind });
     const opened = (route: Route) => ({ page: 'library' as const, sort: null, gridQuery: '', route, ...bump('open') });
     const snap = ({ title, anchor }: Here): Snap => ({ route: get().route, title, sort: get().sort, anchor, np: get().nowOpen });
+    const over = (to?: Snap) => to?.np === true && routeKey(to.route) === routeKey(get().route);
 
     const restored = (to: Snap) => {
       const np = to.np && trackOf(player.getState()) != null;
@@ -131,8 +132,14 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       },
 
       back: (here) => {
-        const { trail, ahead } = get();
+        const { trail, ahead, nowOpen } = get();
         const to = trail.at(-1);
+
+        if (nowOpen) {
+          set({ nowOpen: false, held: null, ahead: over(ahead.at(-1)) ? ahead : [...ahead, snap(here)].slice(-50) });
+
+          return;
+        }
 
         if (!to) return;
         set({ ahead: [...ahead, snap(here)].slice(-50), trail: trail.slice(0, -1), ...restored(to) });
@@ -141,10 +148,19 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       },
 
       forward: (here) => {
-        const { trail, ahead } = get();
+        const { trail, ahead, nowOpen } = get();
         const to = ahead.at(-1);
 
         if (!to) return;
+
+        if (over(to)) {
+          set({ ahead: ahead.slice(0, -1) });
+          if (nowOpen || trackOf(player.getState()) == null) return get().forward(here);
+          get().openNow(here.anchor);
+
+          return;
+        }
+
         set({ trail: [...trail, snap(here)].slice(-50), ahead: ahead.slice(0, -1), ...restored(to) });
 
         return to;
