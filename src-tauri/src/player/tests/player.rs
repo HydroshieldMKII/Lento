@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::super::engine::Engine;
 use super::super::{Cmd, Mark, Player, Shared};
-use super::{fake_device, lagging_device, serve_files, silence, until, wav};
+use super::{fake_device, lagging_device, serve, serve_files, silence, until, wav};
 
 fn player() -> Player {
     Player::with_output(|sh, r, c| Ok(fake_device(sh, r, c)))
@@ -266,6 +266,19 @@ fn a_seek_past_the_end_plays_the_next_track() {
     play(&p, &urls, 0, 1.2);
     until("track 1", || p.status().index == Some(1));
     assert_eq!(p.status().error, None);
+}
+
+#[test]
+fn a_device_change_while_loading_still_plays() {
+    let p = player();
+    let w = silence(8_000, 5.0);
+    let url = serve(w.len(), vec![(Duration::from_millis(800), w)]);
+    play(&p, &[url], 0, 0.0);
+    thread::sleep(Duration::from_millis(200));
+    p.send(Cmd::Device(Some("other".into())));
+    until("playing", || p.status().index == Some(0));
+    assert_eq!(p.status().error, None);
+    assert_eq!(*p.sh.device.lock().unwrap(), Some("other".to_string()));
 }
 
 #[test]
