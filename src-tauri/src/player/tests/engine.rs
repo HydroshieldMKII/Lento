@@ -185,3 +185,43 @@ fn converts_only_when_the_output_runs_at_another_rate() {
     e.open(1, 0.0).unwrap();
     assert!(e.dec.as_ref().unwrap().resample.is_none());
 }
+
+fn converting(sh: &Arc<Shared>, r: u32, c: usize) -> super::super::output::Out {
+    let mut out = fake_device(sh, 48_000, c);
+    out.want = r;
+    out
+}
+
+#[test]
+fn gapless_tracks_share_one_converter_so_no_samples_are_lost_between_them() {
+    let tone = |n: usize| {
+        wav(44_100, 16, 2, &(0..n).flat_map(|i| (((i as f32 * 0.07).sin() * 20_000.0) as i16).to_le_bytes().repeat(2)).collect::<Vec<_>>())
+    };
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| Ok(converting(sh, r, c)));
+    e.queue = serve_files(vec![tone(4410), tone(4410)]);
+    e.open(0, 0.0).unwrap();
+    let mut got = 0;
+    while e.dec.is_some() {
+        e.decode();
+        got += e.pending.len();
+        e.pending.clear();
+    }
+    let mut whole = super::super::resample::Resampler::new(44_100, 48_000, 2);
+    let mut all = vec![0.0; 8820 * 2];
+    whole.run(&mut all);
+    assert_eq!(got, all.len());
+}
+
+#[test]
+fn keeps_the_output_open_when_it_already_runs_at_the_next_track_rate() {
+    static OPENS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| {
+        OPENS.fetch_add(1, SeqCst);
+        Ok(converting(sh, r, c))
+    });
+    e.queue = serve_files(vec![super::silence(44_100, 0.1), super::silence(48_000, 0.1)]);
+    e.open(0, 0.0).unwrap();
+    e.open(1, 0.0).unwrap();
+    assert_eq!(OPENS.load(SeqCst), 1);
+    assert!(e.dec.as_ref().unwrap().resample.is_none());
+}

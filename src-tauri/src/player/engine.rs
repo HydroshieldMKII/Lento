@@ -27,6 +27,7 @@ pub(super) struct Engine {
     pub(super) written: u64,
     next_cmd: Option<Cmd>,
     silent_run: usize,
+    carry: Option<Resampler>,
     handling: bool,
     drained: bool,
     opening: Option<(usize, f64)>,
@@ -47,6 +48,7 @@ impl Engine {
             written: 0,
             next_cmd: None,
             silent_run: 0,
+            carry: None,
             handling: false,
             drained: false,
             opening: None,
@@ -201,6 +203,7 @@ impl Engine {
 
     fn reset(&mut self) {
         self.dec = None;
+        self.carry = None;
         self.opening = None;
         self.pending.clear();
         if self.out.is_some() {
@@ -250,8 +253,10 @@ impl Engine {
         self.output(dec.rate, channels)?;
         let rate = self.out.as_ref().map_or(dec.rate, |o| o.rate);
         if rate != dec.rate {
-            dec.resample = Some(Resampler::new(dec.rate, rate, channels));
+            let carried = self.carry.take().filter(|r| r.fits(dec.rate, rate, channels));
+            dec.resample = Some(carried.unwrap_or_else(|| Resampler::new(dec.rate, rate, channels)));
         }
+        self.carry = None;
         self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate, source: dec.rate });
         *self.sh.error.lock().unwrap() = None;
         self.index = index;
@@ -277,7 +282,7 @@ impl Engine {
             return;
         }
         let failed = d.dl.as_ref().and_then(|dl| dl.buf.lock().unwrap().error.clone());
-        self.dec = None;
+        self.carry = self.dec.take().and_then(|d| d.resample);
         let silent = self.sh.marks.lock().unwrap().last().is_some_and(|m| m.frame == self.written);
         self.silent_run = if silent { self.silent_run + 1 } else { 0 };
         let looping = self.silent_run >= self.queue.len();
@@ -302,7 +307,7 @@ impl Engine {
     }
 
     fn output(&mut self, rate: u32, channels: usize) -> Result<(), String> {
-        if self.out.as_ref().is_some_and(|o| o.want == rate && o.channels == channels) {
+        if self.out.as_ref().is_some_and(|o| (o.want == rate || o.rate == rate) && o.channels == channels) {
             return Ok(());
         }
         let mut drained: Option<Instant> = None;

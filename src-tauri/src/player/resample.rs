@@ -12,6 +12,10 @@ impl Resampler {
         Self { from, to, channels, index: 1, frac: 0, hist: vec![0.0; channels] }
     }
 
+    pub(super) fn fits(&self, from: u32, to: u32, channels: usize) -> bool {
+        (self.from, self.to, self.channels) == (from, to, channels)
+    }
+
     pub(super) fn run(&mut self, samples: &mut Vec<f32>) {
         let ch = self.channels;
         self.hist.extend_from_slice(samples);
