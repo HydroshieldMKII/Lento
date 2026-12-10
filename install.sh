@@ -23,6 +23,7 @@ install_missing() {
     case $pm in
       brew) cmd="brew install$missing" ;;
       pacman) cmd="sudo pacman -S --needed$missing" ;;
+      apt-get) cmd="sudo apt-get update && sudo apt-get install -y$missing" ;;
       *) cmd="sudo $pm install -y$missing" ;;
     esac
 
@@ -38,12 +39,31 @@ install_missing() {
   { read -r answer </dev/tty; } 2>/dev/null || answer=n
 
   case $answer in
-    y | Y) $cmd ;;
+    y | Y) sh -c "$cmd" ;;
     *)
       echo "Run it yourself, then run this script again."
       exit 1
       ;;
   esac
+}
+
+at_least() {
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit x[i] + 0 < y[i] + 0; exit 0 }'
+}
+
+check_versions() {
+  rust=$(cargo --version | cut -d' ' -f2)
+  node=$(node --version | sed 's/^v//')
+
+  if ! at_least "$rust" 1.95; then
+    echo "Rust $rust is too old: Lento needs 1.95 or newer. Install it with rustup (https://rustup.rs), then run this script again."
+    exit 1
+  fi
+
+  if ! at_least "$node" 22.12 && ! { [ "${node%%.*}" = 20 ] && at_least "$node" 20.19; }; then
+    echo "Node $node is not supported: Lento needs 20.19 or a later 20.x, or 22.12 or newer. Install it from https://nodejs.org, then run this script again."
+    exit 1
+  fi
 }
 
 fetch_source() {
@@ -93,6 +113,7 @@ linux() {
     lib webkit2gtk-4.1 "$6"
     lib alsa "$7"
     install_missing dnf apt-get pacman zypper
+    check_versions
     fetch_source
     npm ci
     npm run tauri build -- --no-bundle
@@ -110,6 +131,11 @@ linux() {
     esac
 
     return
+  fi
+
+  if [ "$(uname -m)" != x86_64 ]; then
+    echo "The prebuilt Flatpak is for x86_64 only. Run this script again with --build to build from source."
+    exit 1
   fi
 
   need flatpak flatpak
@@ -138,6 +164,7 @@ macos() {
     mkdir -p "$CACHE/mnt"
 
     fetch Lento-unsigned.dmg
+    hdiutil detach -quiet "$CACHE/mnt" 2>/dev/null || true
     hdiutil attach -nobrowse -quiet -mountpoint "$CACHE/mnt" "$CACHE/Lento-unsigned.dmg"
     rm -rf "$dest/Lento.app"
     cp -R "$CACHE/mnt/Lento.app" "$dest/"
@@ -154,9 +181,11 @@ macos() {
   need cargo rust
   need npm node
   install_missing brew
+  check_versions
   fetch_source
   npm ci
   npm run tauri build -- --bundles app
+  rm -rf "$dest/Lento.app"
   cp -R src-tauri/target/release/bundle/macos/Lento.app "$dest/"
   echo "Installed $dest/Lento.app"
 }

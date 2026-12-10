@@ -12,7 +12,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --socket=pulseaudio
-  - --device=dri
+  - --device=all
   - --own-name=org.mpris.MediaPlayer2.lento.*
   - --talk-name=org.freedesktop.secrets
 modules:

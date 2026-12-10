@@ -4,7 +4,7 @@ Desktop Plex music player: React 19 + TypeScript UI in `src/`, Tauri 2 + Rust ba
 
 ## Checks
 
-Run both before committing; CI runs the same.
+Run both before committing. CI runs the Rust tests as `cargo llvm-cov --fail-under-lines 80 -- --include-ignored --skip plays_over_http_on_the_device`, so it also fails below 80% line coverage.
 
 ```
 npm run format:check && npm run lint && npm run check && npm run dup && npm run coverage && npm run build
