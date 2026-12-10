@@ -44,6 +44,7 @@ fn keeps_a_tone_at_the_same_pitch_and_level_without_adding_others() {
         (44_100, 48_000, 18_000.0),
         (96_000, 44_100, 15_000.0),
         (96_000, 48_000, 18_000.0),
+        (44_100, 47_999, 15_000.0),
     ] {
         let worst = worst_error(from, to, hz);
         assert!(worst < 0.005, "{from} to {to} at {hz} Hz: off by {worst}");
