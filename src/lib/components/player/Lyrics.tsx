@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { loadLyrics, type Lyrics as Text, type Track } from '../../api';
+import { GAP, loadLyrics, withBreaks, type Lyrics as Text, type Track } from '../../api';
 import { useShared } from '../../app/context';
 import { glide, reduced } from '../../ui';
 
@@ -9,13 +9,6 @@ type Props = { track: Track; position: number; onseek: (at: number) => void };
 type Line = Text['lines'][number];
 
 const still = reduced();
-const GAP = 5;
-
-function withIntro(lyrics: Text | null): Line[] {
-  const first = lyrics?.timed ? lyrics.lines[0]?.at : null;
-
-  return lyrics && first != null && first >= GAP ? [{ at: 0, text: '' }, ...lyrics.lines] : (lyrics?.lines ?? []);
-}
 
 function currentLine(lines: Line[], position: number) {
   let i = -1;
@@ -45,7 +38,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
 
   const phase = query.isSuccess ? 'ready' : query.isError && !query.isFetching ? 'failed' : 'loading';
   const lyrics = query.data ?? null;
-  const lines = withIntro(lyrics);
+  const lines = withBreaks(lyrics);
   const now = lyrics?.timed ? currentLine(lines, position) : -1;
 
   const listRef = useRef<HTMLOListElement>(null);
