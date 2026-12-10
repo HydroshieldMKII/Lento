@@ -218,9 +218,10 @@ impl Engine {
         self.sh.marks.lock().unwrap().clear();
     }
 
-    fn report(&self, r: Result<(), String>) {
+    fn report(&mut self, r: Result<(), String>) {
         if let Err(e) = r {
             if self.next_cmd.is_none() && self.sh.cmds.load(SeqCst) == 0 {
+                self.opening = None;
                 *self.sh.error.lock().unwrap() = Some(e);
             }
             self.sh.end.store(self.written, Relaxed);

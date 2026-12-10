@@ -260,6 +260,18 @@ fn an_unplayable_track_is_reported() {
 }
 
 #[test]
+fn a_device_change_does_not_retry_a_track_that_failed_to_open() {
+    let urls = serve_files(vec![b"nope".to_vec()]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    until("the error", || p.status().error.is_some());
+    *p.sh.error.lock().unwrap() = None;
+    p.send(Cmd::Device(Some("other".into())));
+    until("the device change", || !p.status().busy);
+    assert_eq!(p.status().error, None, "the failed track was tried again");
+}
+
+#[test]
 fn a_seek_past_the_end_plays_the_next_track() {
     let p = player();
     let urls = serve_files(vec![silence(8_000, 1.0), silence(8_000, 1.0)]);
