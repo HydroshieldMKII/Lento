@@ -15,7 +15,7 @@ Browse your playlists, artists and albums, search the whole library, and queue u
 
 ![Now playing, with lyrics](docs/screenshots/now-playing.png)
 
-## Install
+## Install or update
 
 Linux (Flatpak) and macOS (unsigned app):
 
@@ -23,7 +23,11 @@ Linux (Flatpak) and macOS (unsigned app):
 curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh
 ```
 
-To build from source instead, add `-s -- --build` at the end.
+To build from source instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh -s -- --build
+```
 
 ## Keyboard
 
