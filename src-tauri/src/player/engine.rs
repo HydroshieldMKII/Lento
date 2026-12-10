@@ -324,10 +324,11 @@ impl Engine {
             self.wait();
         }
         self.out = None;
+        let opened = (self.open_output)(&self.sh, rate, channels);
         self.written = 0;
         self.sh.played.store(0, Relaxed);
         self.sh.marks.lock().unwrap().clear();
-        self.out = Some((self.open_output)(&self.sh, rate, channels)?);
+        self.out = Some(opened?);
         Ok(())
     }
 }

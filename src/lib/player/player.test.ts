@@ -133,11 +133,11 @@ describe('player', () => {
   it('an old error does not settle a start the engine is still busy with', async () => {
     const p = make();
 
-    await p.getState().play(list(2), 1, false);
+    await p.getState().play(list(2), 1, false, { ratingKey: 'pl', title: 'Mix' });
     await polled(p, { busy: true, error: 'download failed' });
     expect([p.getState().pending?.index, p.getState().current]).toEqual([1, 1]);
     await polled(p, { error: 'download failed' });
-    expect([p.getState().pending, p.getState().current]).toEqual([null, null]);
+    expect([p.getState().pending, p.getState().current, p.getState().origin]).toEqual([null, null, null]);
   });
 
   it('an ended queue settles a start at once', async () => {

@@ -359,7 +359,7 @@ export function createPlayerStore(getCfg: () => Cfg | null) {
         if (moved) ended();
         const changed = (Object.keys(s) as (keyof Status)[]).some((k) => s[k] !== status[k]);
 
-        set({ pending: null, ...(moved && { current: s.index }), ...(s.ended && s.index == null && { origin: null }), ...(changed && { status: s }) });
+        set({ pending: null, ...(moved && { current: s.index }), ...(moved && s.index == null && { origin: null }), ...(changed && { status: s }) });
         const t = trackOf(get());
         const state = s.paused ? 'paused' : 'playing';
 

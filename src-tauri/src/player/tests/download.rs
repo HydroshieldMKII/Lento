@@ -116,3 +116,20 @@ fn the_download_cache_keeps_to_its_byte_budget() {
     c.trim(usize::MAX);
     assert_eq!(c.0.len(), 5, "never more than five files");
 }
+
+#[test]
+fn the_cache_keeps_a_file_still_being_played_even_over_budget() {
+    let done = |n: usize| {
+        let d = Arc::new(Dl::default());
+        let mut b = d.buf.lock().unwrap();
+        b.bytes = vec![0; n];
+        b.done = true;
+        drop(b);
+        d
+    };
+    let playing = done(500);
+    let mut c = Cache(vec![("old".into(), done(10)), ("playing".into(), playing.clone()), ("next".into(), done(10))]);
+    c.trim(100);
+    assert_eq!(c.0.iter().map(|(u, _)| u.as_str()).collect::<Vec<_>>(), ["playing", "next"]);
+    assert!(Arc::ptr_eq(&c.0[0].1, &playing));
+}

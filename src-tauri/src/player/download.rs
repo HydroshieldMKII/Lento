@@ -92,8 +92,12 @@ impl Cache {
     }
 
     pub(super) fn trim(&mut self, budget: usize) {
-        while self.0.len() > 5 || (self.0.len() > 1 && self.size() > budget) {
-            self.0.remove(0);
+        while self.0.len() > 5 || self.size() > budget {
+            let older = &self.0[..self.0.len().saturating_sub(1)];
+            let Some(i) = older.iter().position(|(_, d)| Arc::strong_count(d) <= 1 + usize::from(!d.buf.lock().unwrap().done)) else {
+                return;
+            };
+            self.0.remove(i);
         }
     }
 }

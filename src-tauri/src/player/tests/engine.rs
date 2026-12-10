@@ -225,3 +225,19 @@ fn keeps_the_output_open_when_it_already_runs_at_the_next_track_rate() {
     assert_eq!(OPENS.load(SeqCst), 1);
     assert!(e.dec.as_ref().unwrap().resample.is_none());
 }
+
+#[test]
+fn the_last_track_stays_reported_while_the_output_reopens_for_the_next_rate() {
+    static MARKED: AtomicBool = AtomicBool::new(true);
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| {
+        if r == 48_000 {
+            MARKED.store(!sh.marks.lock().unwrap().is_empty(), SeqCst);
+        }
+        Ok(fake_device(sh, r, c))
+    });
+    e.queue = serve_files(vec![super::silence(44_100, 0.1), super::silence(48_000, 0.1)]);
+    e.open(0, 0.0).unwrap();
+    e.open(1, 0.0).unwrap();
+    assert!(MARKED.load(SeqCst));
+    assert_eq!(e.sh.marks.lock().unwrap().iter().map(|m| m.index).collect::<Vec<_>>(), [1]);
+}
