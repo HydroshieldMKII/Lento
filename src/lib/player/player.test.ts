@@ -143,9 +143,9 @@ describe('player', () => {
   it('an ended queue settles a start at once', async () => {
     const p = make();
 
-    await p.getState().play(list(1), 0, false);
+    await p.getState().play(list(1), 0, false, { ratingKey: 'pl', title: 'Mix' });
     await polled(p, { ended: true });
-    expect([p.getState().pending, p.getState().current, trackOf(p.getState())]).toEqual([null, null, null]);
+    expect([p.getState().pending, p.getState().current, trackOf(p.getState()), p.getState().origin]).toEqual([null, null, null, null]);
   });
 
   it('a device change while playing keeps the track and holds the state until the engine answers', async () => {

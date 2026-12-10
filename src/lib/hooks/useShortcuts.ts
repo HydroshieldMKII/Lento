@@ -1,9 +1,9 @@
-import { useEffect, useEffectEvent, type RefObject } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useAppStore, usePlayerStore } from '../app/provider';
 import type { Navigation } from '../app/nav';
 import { trackOf } from '../player/player';
 
-export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean>) {
+export function useShortcuts(navigation: Navigation) {
   const app = useAppStore();
   const store = usePlayerStore();
 
@@ -47,11 +47,11 @@ export function useShortcuts(navigation: Navigation, keyFocus: RefObject<boolean
     }
 
     const player = store.getState();
-    const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+    const field = typing || target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && e.code !== 'Space');
 
     if (field || !trackOf(player) || e.repeat) return;
 
-    if (e.code === 'Space' && !(target instanceof HTMLButtonElement && keyFocus.current)) player.setPaused(!player.status.paused);
+    if (e.code === 'Space' && !(target instanceof HTMLButtonElement && document.body.classList.contains('keys'))) player.setPaused(!player.status.paused);
     else if (e.key === 'ArrowLeft') {
       if (mod) void player.prev();
       else player.skip(-10);

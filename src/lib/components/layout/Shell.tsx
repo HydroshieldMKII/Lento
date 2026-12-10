@@ -107,7 +107,8 @@ export default function Shell() {
 
   useMountEffects(app, main, heading, setScrolled);
   usePlayerSync();
-  useShortcuts(nav, useKeyboardMode());
+  useKeyboardMode();
+  useShortcuts(nav);
   useMouseBackForward(nav);
   useNoContextMenu();
   useEffect(() => writePref('fmt', showFormat), [showFormat]);

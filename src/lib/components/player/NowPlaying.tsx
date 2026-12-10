@@ -202,7 +202,7 @@ export default function NowPlaying({
               onalbum={onalbum}
             />
           ) : (
-            <Lyrics track={track} position={position} onseek={onseek} />
+            <Lyrics key={track.ratingKey} track={track} position={position} onseek={onseek} />
           )}
         </div>
       </section>

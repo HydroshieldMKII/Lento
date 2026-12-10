@@ -367,6 +367,14 @@ describe('App player', () => {
     button.focus();
     fireEvent.keyDown(button, { code: 'Space', key: ' ' });
     expect(sent('pause').length).toBe(presses);
+    fireEvent.click(button);
+    const close = await screen.findByRole('button', { name: 'Close queue' });
+
+    await waitFor(() => expect(document.activeElement).toBe(close));
+    fireEvent.keyDown(close, { code: 'Space', key: ' ' });
+    expect(sent('pause').length).toBe(presses);
+    fireEvent.keyDown(bar().getByRole('slider', { name: 'Volume' }), { code: 'Space', key: ' ' });
+    expect(sent('pause').length).toBe(presses + 1);
   });
 
   it('returns focus to the button that opened the queue or Now Playing', async () => {
