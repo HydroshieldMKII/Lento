@@ -283,7 +283,7 @@ describe('App player', () => {
     await shown();
   });
 
-  it('keeps the pages ahead when Now Playing is opened and closed', async () => {
+  const closedFromPlaylists = async () => {
     await playing();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
     await waitFor(() => row('Mix'));
@@ -291,6 +291,10 @@ describe('App player', () => {
     await shown();
     fireEvent.mouseUp(window, { button: 3 });
     await gone();
+  };
+
+  it('keeps the pages ahead when Now Playing is opened and closed', async () => {
+    await closedFromPlaylists();
     fireEvent.mouseUp(window, { button: 4 });
     await shown();
     fireEvent.mouseUp(window, { button: 4 });
@@ -299,13 +303,7 @@ describe('App player', () => {
   });
 
   it('skips a Now Playing entry ahead when the track is gone', async () => {
-    await playing();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
-    await waitFor(() => row('Mix'));
-    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
-    await shown();
-    fireEvent.mouseUp(window, { button: 3 });
-    await gone();
+    await closedFromPlaylists();
     act(() => player.getState().clear());
     fireEvent.mouseUp(window, { button: 4 });
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix'));
