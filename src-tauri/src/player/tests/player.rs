@@ -260,6 +260,15 @@ fn an_unplayable_track_is_reported() {
 }
 
 #[test]
+fn a_seek_past_the_end_plays_the_next_track() {
+    let p = player();
+    let urls = serve_files(vec![silence(8_000, 1.0), silence(8_000, 1.0)]);
+    play(&p, &urls, 0, 1.2);
+    until("track 1", || p.status().index == Some(1));
+    assert_eq!(p.status().error, None);
+}
+
+#[test]
 #[ignore = "needs an audio output device"]
 fn plays_over_http_on_the_device() {
     let rate = 88_200;

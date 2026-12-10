@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use super::super::decode::{next_samples, open_decoder};
-use super::{decode_all, pcm24, wav};
+use super::{decode_all, pcm24, silence, wav};
 
 #[test]
 fn decodes_24bit_bit_exact() {
@@ -43,4 +43,12 @@ fn bad_input_is_an_error_not_a_crash() {
     assert!(err(b"not audio at all".to_vec(), 0.0).contains("no suitable format reader"));
     assert_eq!(err(wav(44_100, 16, 2, &[0; 400]), f64::INFINITY), "bad seek position");
     assert_eq!(err(wav(4_000_000_000, 8, 1, &[0; 400]), 0.0), "unsupported sample rate");
+}
+
+#[test]
+fn a_seek_past_the_end_opens_with_nothing_left() {
+    let mut d = open_decoder(Box::new(Cursor::new(silence(8_000, 0.05))), 5.0).unwrap();
+    let mut out = Vec::new();
+    assert!(!next_samples(&mut d, &mut out));
+    assert_eq!(out, Vec::<f32>::new());
 }
