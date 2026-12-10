@@ -91,6 +91,30 @@ describe('NowPlaying backdrop', () => {
     expect(ink.get(backdrop)).toBe(true);
   });
 
+  it('repaints once per frame on a burst of resizes, without resizing the canvas', async () => {
+    const clears = vi.fn();
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+      return { drawImage: () => {}, clearRect: clears } as unknown as CanvasRenderingContext2D;
+    } as never);
+
+    render(ui(track('1')));
+    await act(async () => images[0]!.decoded());
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const width = vi.spyOn(HTMLCanvasElement.prototype, 'width', 'set');
+
+    clears.mockClear();
+    for (let i = 0; i < 5; i++) window.dispatchEvent(new Event('resize'));
+    expect(frames).toHaveLength(1);
+    frames[0]!(0);
+    expect(clears).toHaveBeenCalledTimes(1);
+    expect(width).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   describe('cross-fade', () => {
     const fades = (spy: { mock: { contexts: unknown[]; calls: unknown[][] } }, container: HTMLElement) =>
       spy.mock.calls.filter((_, i) => spy.mock.contexts[i] === container.querySelector('.np-over'));

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import { scrollerOf } from './virtual';
 
 type Drag = { from: number; to: number };
-type Armed = { i: number; y: number; top: number };
+type Armed = { i: number; y: number; top: number; scroller: HTMLElement };
 
 const indexOf = (target: EventTarget) => Number((target as Element).closest('li')?.getAttribute('aria-posinset')) - 1;
 
@@ -34,7 +34,9 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
       swallow.current = false;
       armed.current = null;
       if (e.button !== 0 || !onmove || !target.closest('.row') || target.closest('.more')) return;
-      armed.current = { i: indexOf(target), y: e.clientY, top: scrollerOf(e.currentTarget).scrollTop };
+      const scroller = scrollerOf(e.currentTarget);
+
+      armed.current = { i: indexOf(target), y: e.clientY, top: scroller.scrollTop, scroller };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const a = armed.current;
@@ -48,9 +50,10 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
 
       if (!a || Math.abs(e.clientY - a.y) <= 6) return;
       if (!active) (e.currentTarget as Partial<HTMLElement>).setPointerCapture?.(e.pointerId);
-      const moved = (e.clientY - a.y + scrollerOf(e.currentTarget).scrollTop - a.top) / rowHeight;
+      const moved = (e.clientY - a.y + a.scroller.scrollTop - a.top) / rowHeight;
+      const to = Math.min(n - 1, Math.max(0, a.i + Math.round(moved)));
 
-      setDrag({ from: a.i, to: Math.min(n - 1, Math.max(0, a.i + Math.round(moved))) });
+      setDrag((d) => (d?.from === a.i && d.to === to ? d : { from: a.i, to }));
     },
     onPointerUp: () => {
       armed.current = null;

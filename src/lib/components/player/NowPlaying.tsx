@@ -31,8 +31,11 @@ function paint(backdrop: HTMLCanvasElement, soft: HTMLCanvasElement | null) {
   const ctx = backdrop.getContext('2d');
 
   if (!ctx) return;
-  backdrop.width = Math.round(innerWidth * devicePixelRatio);
-  backdrop.height = Math.round(innerHeight * devicePixelRatio);
+  const w = Math.round(innerWidth * devicePixelRatio);
+  const h = Math.round(innerHeight * devicePixelRatio);
+
+  if (backdrop.width !== w) backdrop.width = w;
+  if (backdrop.height !== h) backdrop.height = h;
   ctx.clearRect(0, 0, backdrop.width, backdrop.height);
   if (!soft) return;
   const side = Math.max(backdrop.width, backdrop.height) * 1.2;
@@ -52,6 +55,17 @@ function useBackdrop(art: string | undefined) {
 
     if (!backdrop) return;
     const repaint = () => paint(backdrop, soft.current);
+    let frame = 0;
+
+    const onResize = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          repaint();
+        });
+      }
+    };
+
     let stale = false;
 
     const show = (next: HTMLCanvasElement | null) => {
@@ -81,7 +95,7 @@ function useBackdrop(art: string | undefined) {
       if (fade) fading.current = fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease' });
     };
 
-    addEventListener('resize', repaint);
+    addEventListener('resize', onResize);
 
     if (served && art) {
       const img = new Image();
@@ -98,7 +112,8 @@ function useBackdrop(art: string | undefined) {
 
     return () => {
       stale = true;
-      removeEventListener('resize', repaint);
+      cancelAnimationFrame(frame);
+      removeEventListener('resize', onResize);
     };
   }, [served, art]);
 

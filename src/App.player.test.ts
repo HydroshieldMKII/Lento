@@ -35,6 +35,13 @@ describe('App player', () => {
     expect(sent('play').at(-1)?.args.urls).toHaveLength(3);
   });
 
+  it('shows the rate alone when the codec is unknown', async () => {
+    await start();
+    await player.getState().play([{ ratingKey: 'x', title: 'T' }], 0, false);
+    state.status = { index: 0, position: 0, rate: 44100, paused: false, error: null, busy: false, ended: false };
+    await waitFor(() => expect(document.getElementById('fmt')?.textContent).toBe('44.1 kHz'), { timeout: 2000 });
+  });
+
   it('shows the playing track with its format, and drives the controls', async () => {
     await playing();
     await waitFor(() => expect(bar().getByText('FLAC · 96 kHz')).toBeTruthy());
@@ -181,6 +188,22 @@ describe('App player', () => {
       expect(sent('play')).toHaveLength(plays + 1);
     });
 
+    it('finds the scroller once per drag and skips unchanged moves', async () => {
+      const queue = await open();
+      const second = queue.getByText('Song 2').closest('button')!;
+
+      fireEvent.pointerDown(second, { button: 0, buttons: 1, clientY: 100 });
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 160 });
+      const style = vi.spyOn(window, 'getComputedStyle');
+
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 161 });
+      fireEvent.pointerMove(second, { buttons: 1, clientY: 162 });
+      expect(style).not.toHaveBeenCalled();
+      fireEvent.pointerUp(second, { clientY: 162 });
+      expect(sent('queue')).toHaveLength(1);
+      style.mockRestore();
+    });
+
     it('ends a drag that lost its pointer release, and a click still plays', async () => {
       const { second, plays } = await dragged(0);
 
@@ -260,7 +283,7 @@ describe('App player', () => {
     await shown();
   });
 
-  it('keeps the pages ahead when Now Playing is opened and closed', async () => {
+  const closedFromPlaylists = async () => {
     await playing();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
     await waitFor(() => row('Mix'));
@@ -268,6 +291,10 @@ describe('App player', () => {
     await shown();
     fireEvent.mouseUp(window, { button: 3 });
     await gone();
+  };
+
+  it('keeps the pages ahead when Now Playing is opened and closed', async () => {
+    await closedFromPlaylists();
     fireEvent.mouseUp(window, { button: 4 });
     await shown();
     fireEvent.mouseUp(window, { button: 4 });
@@ -276,13 +303,7 @@ describe('App player', () => {
   });
 
   it('skips a Now Playing entry ahead when the track is gone', async () => {
-    await playing();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Playlists' }));
-    await waitFor(() => row('Mix'));
-    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
-    await shown();
-    fireEvent.mouseUp(window, { button: 3 });
-    await gone();
+    await closedFromPlaylists();
     act(() => player.getState().clear());
     fireEvent.mouseUp(window, { button: 4 });
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix'));
