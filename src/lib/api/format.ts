@@ -30,3 +30,4 @@ export const playlistCard = (p: Playlist): Card => ({
 });
 export const artistCard = (a: Artist): Card => ({ key: a.ratingKey, title: a.title, sub: '', thumb: a.thumb, round: true });
 export const albumCard = (a: Album, withArtist = true): Card => ({ key: a.ratingKey, title: a.title, sub: albumLine(a, withArtist), thumb: a.thumb });
+export const khz = (hz: number) => `${hz / 1000} kHz`;

@@ -35,6 +35,13 @@ describe('App player', () => {
     expect(sent('play').at(-1)?.args.urls).toHaveLength(3);
   });
 
+  it('shows the rate alone when the codec is unknown', async () => {
+    await start();
+    await player.getState().play([{ ratingKey: 'x', title: 'T' }], 0, false);
+    state.status = { index: 0, position: 0, rate: 44100, paused: false, error: null, busy: false, ended: false };
+    await waitFor(() => expect(document.getElementById('fmt')?.textContent).toBe('44.1 kHz'), { timeout: 2000 });
+  });
+
   it('shows the playing track with its format, and drives the controls', async () => {
     await playing();
     await waitFor(() => expect(bar().getByText('FLAC · 96 kHz')).toBeTruthy());

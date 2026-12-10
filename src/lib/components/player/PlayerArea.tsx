@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { khz } from '../../api';
 import type { Actions } from '../../app/actions';
 import type { Navigation } from '../../app/nav';
 import { useApp, useAppStore, usePlayer, usePlayerStore } from '../../app/provider';
@@ -66,7 +67,7 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
   const player = store.getState();
   const { closeQueue, toggleQueue } = app.getState();
   const codec = (track?.Media?.[0]?.audioCodec ?? '').toUpperCase();
-  const format = showFormat && track && status.rate ? `${codec} · ${status.rate / 1000} kHz` : '';
+  const format = showFormat && track && status.rate ? [codec, khz(status.rate)].filter(Boolean).join(' · ') : '';
 
   return (
     <>

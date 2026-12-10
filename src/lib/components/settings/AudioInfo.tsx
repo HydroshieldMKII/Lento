@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { khz } from '../../api';
 import { useEffect, useState } from 'react';
 import { useApp, usePlayer, usePlayerStore } from '../../app/provider';
 import { trackOf } from '../../player/player';
@@ -11,8 +12,6 @@ type Info = {
 };
 
 type Device = { id: string; name: string };
-
-const khz = (hz: number) => `${hz / 1000} kHz`;
 
 export default function AudioInfo() {
   const [info, setInfo] = useState<Info | null>(null);
