@@ -27,9 +27,14 @@ fn action(e: &MediaControlEvent) -> Option<(&'static str, f64)> {
     })
 }
 
+fn bus_name(pid: u32) -> String {
+    format!("lento.instance{pid}")
+}
+
 pub fn start(app: &AppHandle) -> Media {
     let app = app.clone();
-    let controls = MediaControls::new(PlatformConfig { display_name: "Lento", dbus_name: "lento", hwnd: None })
+    let name = bus_name(std::process::id());
+    let controls = MediaControls::new(PlatformConfig { display_name: "Lento", dbus_name: &name, hwnd: None })
         .and_then(|mut c| {
             c.attach(move |e| {
                 if matches!(e, MediaControlEvent::Quit) {
@@ -142,6 +147,12 @@ mod tests {
         assert_eq!(action(&MediaControlEvent::SeekBy(SeekDirection::Forward, s(2.5))), Some(("skip", 2.5)));
         assert_eq!(action(&MediaControlEvent::Seek(SeekDirection::Forward)), Some(("skip", 10.0)));
         assert_eq!(action(&MediaControlEvent::Raise), None);
+    }
+
+    #[test]
+    fn each_running_copy_gets_its_own_media_center_name() {
+        assert_eq!(bus_name(42), "lento.instance42");
+        assert_ne!(bus_name(1), bus_name(2));
     }
 
     #[test]
