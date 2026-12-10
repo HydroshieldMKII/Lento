@@ -70,33 +70,6 @@ export function parseLyrics(body: unknown): Lyrics | null {
   return lines.length ? { timed: lines.some((l) => l.at != null), lines } : null;
 }
 
-export const GAP = 5;
-const BREAK = 10;
-
-export function withBreaks(lyrics: Lyrics | null): Lyrics['lines'] {
-  if (!lyrics?.timed) return lyrics?.lines ?? [];
-  const { lines } = lyrics;
-
-  const steps = lines.flatMap((l, i) => {
-    const prev = lines[i - 1]?.at;
-
-    return l.at != null && prev != null && l.at > prev ? [l.at - prev] : [];
-  });
-
-  const sung = Math.min(BREAK - GAP, Math.max(2, steps.sort((a, b) => a - b)[(steps.length - 1) >> 1] ?? 4));
-  const first = lines[0]?.at;
-  const out: Lyrics['lines'] = first != null && first >= GAP ? [{ at: 0, text: '' }] : [];
-
-  lines.forEach((l, i) => {
-    const next = lines[i + 1]?.at;
-
-    out.push(l);
-    if (l.text && l.at != null && next != null && next - l.at >= BREAK) out.push({ at: l.at + sung, text: '' });
-  });
-
-  return out;
-}
-
 export async function loadLyrics(cfg: Cfg, t: Track): Promise<Lyrics | null> {
   const stream = lyricStream(await api<Track>(cfg, `/library/metadata/${q(t.ratingKey)}`));
 
