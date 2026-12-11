@@ -1,10 +1,19 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, SystemTime};
 
+use tauri::async_runtime::{Receiver, Sender, channel};
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use super::request;
+
+const FETCHES: usize = 8;
+const PRUNE_EVERY: u64 = 200;
+const TOUCH_AFTER: Duration = Duration::from_hours(24);
+
+static GATE: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| channel(FETCHES));
+static WRITES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 pub struct Server(pub Mutex<Option<(String, String)>>);
@@ -43,27 +52,65 @@ pub async fn cached_art<R: Runtime>(app: &AppHandle<R>, url: &str, token: &str) 
 
 async fn fetch_cached(dir: Option<PathBuf>, url: &str, token: &str) -> Result<Vec<u8>, String> {
     let file = dir.map(|d| d.join(key(url)));
-    if let Some((f, bytes)) = file.as_ref().and_then(|f| std::fs::read(f).ok().map(|b| (f, b))) {
-        if image_type(&bytes).is_some() {
-            let _ = std::fs::File::options().write(true).open(f).and_then(|h| h.set_modified(std::time::SystemTime::now()));
-            return Ok(bytes);
-        }
-        let _ = std::fs::remove_file(f);
+    if let Some(f) = file.clone()
+        && let Some(bytes) = blocking(move || read_cached(&f)).await
+    {
+        return Ok(bytes);
     }
+    let permit = GATE.0.reserve().await.map_err(|e| e.to_string())?;
     let reply =
         request(reqwest::Method::GET, url, token).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let bytes = reply.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    drop(permit);
     if image_type(&bytes).is_none() {
         return Err("not an image".into());
     }
     if let Some(f) = file {
-        static WRITES: AtomicU64 = AtomicU64::new(0);
-        let tmp = f.with_extension(format!("{}.part", WRITES.fetch_add(1, Relaxed)));
-        let _ = std::fs::create_dir_all(f.parent().unwrap())
-            .and_then(|()| std::fs::write(&tmp, &bytes))
-            .and_then(|()| std::fs::rename(&tmp, &f));
+        let bytes = bytes.clone();
+        drop(tauri::async_runtime::spawn_blocking(move || write_cached(&f, &bytes)));
     }
     Ok(bytes)
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    tauri::async_runtime::spawn_blocking(work).await.ok().flatten()
+}
+
+fn read_cached(f: &Path) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(f).ok()?;
+    if image_type(&bytes).is_none() {
+        let _ = std::fs::remove_file(f);
+        return None;
+    }
+    let stale = std::fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > TOUCH_AFTER));
+    if stale {
+        let _ = std::fs::File::options().write(true).open(f).and_then(|h| h.set_modified(SystemTime::now()));
+    }
+    Some(bytes)
+}
+
+fn write_cached(f: &Path, bytes: &[u8]) {
+    let n = WRITES.fetch_add(1, Relaxed);
+    let tmp = temp_name(f, n);
+    let _ = std::fs::create_dir_all(f.parent().unwrap()).and_then(|()| store(&tmp, bytes)).and_then(|()| std::fs::rename(&tmp, f));
+    if prune_due(n) {
+        prune(f.parent().unwrap(), 200 << 20, 150 << 20);
+    }
+}
+
+fn temp_name(file: &Path, n: u64) -> PathBuf {
+    file.with_extension(format!("{}.{n}.part", std::process::id()))
+}
+
+fn store(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn prune_due(n: u64) -> bool {
+    n % PRUNE_EVERY == PRUNE_EVERY - 1
 }
 
 pub fn prune_art<R: Runtime>(app: &AppHandle<R>) {

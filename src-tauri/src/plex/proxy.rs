@@ -17,7 +17,7 @@ async fn fetch_json(url: &str, token: &str, method: Option<&str>) -> Result<Stri
         Some("DELETE") => Method::DELETE,
         Some(other) => return Err(format!("unsupported method {other}")),
     };
-    let reply = request(method, url, token).header("Accept", "application/json").send().await.map_err(|e| unreachable(&e))?;
+    let reply = request(method, url, token).header("Accept", "application/json").send().await.map_err(|e| unreachable(&e, "the server"))?;
     match reply.status() {
         s if s.is_success() => {}
         reqwest::StatusCode::UNAUTHORIZED => return Err("the server refused the token".into()),
@@ -26,7 +26,10 @@ async fn fetch_json(url: &str, token: &str, method: Option<&str>) -> Result<Stri
     let plain = reply.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| {
         matches!(t.split(';').next().unwrap_or("").trim().to_ascii_lowercase().as_str(), "text/plain" | "application/octet-stream")
     });
-    let text = reply.text().await.map_err(|e| if e.is_timeout() { unreachable(&e) } else { "the server reply was cut off".into() })?;
+    let text = reply
+        .text()
+        .await
+        .map_err(|e| if e.is_timeout() { unreachable(&e, "the server") } else { "the server reply was cut off".into() })?;
     if text.trim().is_empty() {
         return Ok("null".into());
     }
@@ -88,6 +91,13 @@ mod tests {
     fn the_token_does_not_follow_a_redirect_to_another_host() {
         let elsewhere = serve(ok("application/json", "{}")).replace("127.0.0.1", "localhost");
         let moved = serve(format!("HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\nContent-Length: 0\r\n\r\n"));
+        assert_eq!(fetch(&moved, None), Err("the server answered 302 Found".into()));
+    }
+
+    #[test]
+    fn the_token_does_not_follow_a_redirect_to_another_port() {
+        let other_port = serve(ok("application/json", "{}"));
+        let moved = serve(format!("HTTP/1.1 302 Found\r\nLocation: {other_port}\r\nContent-Length: 0\r\n\r\n"));
         assert_eq!(fetch(&moved, None), Err("the server answered 302 Found".into()));
     }
 

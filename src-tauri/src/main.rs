@@ -69,19 +69,27 @@ fn audio_devices() -> Vec<player::Found> {
     player::devices()
 }
 
+fn token_script(token: &str) -> String {
+    let dev = if cfg!(debug_assertions) { "||location.origin==='http://localhost:5173'" } else { "" };
+    format!(
+        "if(location.protocol==='tauri:'||location.hostname==='tauri.localhost'{dev}){{window.__lentoToken={};}}",
+        serde_json::to_string(token).unwrap()
+    )
+}
+
 fn main() {
     player::follow_file_rate();
     let builder = match plex::secret::load() {
-        Some(t) => tauri::Builder::default()
-            .append_invoke_initialization_script(format!("window.__lentoToken={};", serde_json::to_string(&t).unwrap())),
+        Some(t) => tauri::Builder::default().append_invoke_initialization_script(token_script(&t)),
         None => tauri::Builder::default(),
     };
     build(builder, Player::new())
         .setup(|app| {
             app.manage(media::start(app.handle()));
             plex::prune_art(app.handle());
-            if let Ok(dir) = app.path().app_data_dir() {
-                plex::set_client_id(plex::load_client_id(&dir));
+            match app.path().app_data_dir() {
+                Ok(dir) => plex::set_client_id(plex::load_client_id(&dir)),
+                Err(e) => log::log(format!("no data folder, every install shares one client id: {e}")),
             }
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "linux")]

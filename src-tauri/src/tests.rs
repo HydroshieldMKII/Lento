@@ -77,3 +77,11 @@ fn the_page_checks_a_sign_in_with_the_argument_names_it_sends() {
     assert_eq!(call(&w, "signin_check", json!({ "id": 42, "code": "a/b" })), Err(json!("not a sign-in code")));
     assert!(call(&w, "signin_check", json!({ "code": "abc" })).is_err(), "a missing argument is refused");
 }
+
+#[test]
+fn the_token_is_only_given_to_the_apps_own_pages() {
+    let script = super::token_script("a\"b");
+    assert!(script.starts_with("if(location.protocol==='tauri:'||location.hostname==='tauri.localhost'"), "{script}");
+    assert!(script.ends_with("{window.__lentoToken=\"a\\\"b\";}"), "{script}");
+    assert!(!script.contains('*'));
+}

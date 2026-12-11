@@ -26,8 +26,16 @@ pub async fn signin_start() -> Result<Pin, String> {
     let pin = start(PLEX).await?;
     let open = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     let url = pin.url.clone();
-    std::thread::spawn(move || std::process::Command::new(open).arg(url).status());
+    std::thread::spawn(move || open_browser(open, &url));
     Ok(pin)
+}
+
+fn open_browser(program: &str, url: &str) {
+    match std::process::Command::new(program).arg(url).status() {
+        Ok(s) if s.success() => {}
+        Ok(s) => crate::log::log(format!("could not open the browser: {program} {s}")),
+        Err(e) => crate::log::log(format!("could not open the browser: {program}: {e}")),
+    }
 }
 
 #[tauri::command]
@@ -40,11 +48,11 @@ fn is_code(code: &str) -> bool {
 }
 
 async fn ask<T: DeserializeOwned>(method: Method, url: &str, token: &str) -> Result<T, String> {
-    let reply = request(method, url, token).header("Accept", "application/json").send().await.map_err(|e| unreachable(&e))?;
+    let reply = request(method, url, token).header("Accept", "application/json").send().await.map_err(|e| unreachable(&e, "plex.tv"))?;
     if !reply.status().is_success() {
-        return Err(format!("the server answered {}", reply.status()));
+        return Err(format!("plex.tv answered {}", reply.status()));
     }
-    let text = reply.text().await.map_err(|e| unreachable(&e))?;
+    let text = reply.text().await.map_err(|e| unreachable(&e, "plex.tv"))?;
     serde_json::from_str(&text).map_err(|_| UNEXPECTED.to_string())
 }
 
@@ -85,6 +93,8 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
     struct Resource {
         name: String,
         provides: String,
+        owned: bool,
+        public_address_matches: bool,
         access_token: Option<String>,
         connections: Vec<Connection>,
     }
@@ -100,7 +110,8 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
         .into_iter()
         .filter(|r| r.provides.split(',').any(|p| p.trim() == "server"))
         .filter_map(|mut r| {
-            r.connections.retain(|c| c.local || !c.uri.starts_with("http://"));
+            let trusted = r.owned || r.public_address_matches;
+            r.connections.retain(|c| !c.uri.starts_with("http://") || (c.local && trusted));
             r.connections.sort_by_key(|c| (c.relay, c.uri.starts_with("http://"), !c.local));
             let uris = r.connections.into_iter().map(|c| c.uri).collect();
             Some(Found { name: r.name, token: r.access_token.filter(|t| !t.is_empty())?, uris })
@@ -112,7 +123,7 @@ async fn servers(base: &str, token: &str) -> Result<Vec<Found>, String> {
 mod tests {
     use std::io::{Read, Write};
 
-    use super::super::serve;
+    use super::super::{serve, use_test_client_id};
     use super::*;
 
     fn block<T>(f: impl Future<Output = T>) -> T {
@@ -143,7 +154,7 @@ mod tests {
 
     const RESOURCES: &str = r#"[
         {"name":"TV","provides":"client,player","accessToken":"p","connections":[{"uri":"http://tv","local":true,"relay":false}]},
-        {"name":"Home","provides":"server","accessToken":"s","connections":[
+        {"name":"Home","provides":"server","owned":true,"accessToken":"s","connections":[
             {"uri":"https://relay","local":false,"relay":true},
             {"uri":"https://remote","local":false,"relay":false},
             {"uri":"http://local","local":true,"relay":false},
@@ -153,6 +164,7 @@ mod tests {
 
     #[test]
     fn a_pin_is_created_and_its_url_names_the_client() {
+        use_test_client_id();
         let (base, seen) = listen(vec![json(r#"{"id":42,"code":"abc123","other":1}"#)]);
         let pin = block(start(&base)).unwrap();
         assert_eq!((pin.id, pin.code.as_str()), (42, "abc123"));
@@ -167,11 +179,19 @@ mod tests {
     }
 
     #[test]
+    fn a_browser_that_cannot_open_is_logged() {
+        open_browser("lento-no-such-opener", "https://x");
+        assert!(crate::log::logs().iter().any(|l| l.text.contains("could not open the browser: lento-no-such-opener")));
+        open_browser("false", "https://x");
+        assert!(crate::log::logs().iter().any(|l| l.text.contains("could not open the browser: false")));
+    }
+
+    #[test]
     fn an_unclaimed_pin_gives_nothing() {
         assert_eq!(block(check(&serve(json(r#"{"id":42,"authToken":null}"#)), 42, "abc")), Ok(None));
         assert_eq!(block(check(&serve(json(r#"{"id":42}"#)), 42, "abc")), Ok(None));
         let gone = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        assert_eq!(block(check(&serve(gone), 42, "abc")), Err("the server answered 404 Not Found".into()));
+        assert_eq!(block(check(&serve(gone), 42, "abc")), Err("plex.tv answered 404 Not Found".into()));
         assert_eq!(block(check(&serve(json("<html>")), 42, "abc")), Err(UNEXPECTED.into()));
         assert_eq!(block(check("http://127.0.0.1:1/", 42, "a/b")), Err("not a sign-in code".into()));
     }
@@ -192,10 +212,17 @@ mod tests {
         let found = block(servers(serve(json(RESOURCES)).trim_end_matches('/'), "tok")).unwrap();
         let uris = ["https://local", "https://remote", "http://local", "https://relay"].map(String::from).to_vec();
         assert_eq!(found, [Found { name: "Home".into(), token: "s".into(), uris }]);
-        let plain = r#"[{"name":"Away","provides":"server","accessToken":"s","connections":[
+        let plain = r#"[{"name":"Away","provides":"server","owned":true,"accessToken":"s","connections":[
             {"uri":"http://remote","local":false,"relay":false},{"uri":"http://lan","local":true,"relay":false}]}]"#;
         let kept = block(servers(serve(json(plain)).trim_end_matches('/'), "tok")).unwrap();
         assert_eq!(kept[0].uris, ["http://lan"], "a plain http address that is not local would send the token in the clear");
+        let shared = r#"[{"name":"Friend","provides":"server","owned":false,"publicAddressMatches":false,"accessToken":"s","connections":[
+            {"uri":"http://10.0.0.2:32400","local":true,"relay":false},{"uri":"https://friend","local":false,"relay":false}]}]"#;
+        let theirs = block(servers(serve(json(shared)).trim_end_matches('/'), "tok")).unwrap();
+        assert_eq!(theirs[0].uris, ["https://friend"], "a shared server's private address may be someone else's host");
+        let same_network = shared.replace("\"publicAddressMatches\":false", "\"publicAddressMatches\":true");
+        let near = block(servers(serve(json(&same_network)).trim_end_matches('/'), "tok")).unwrap();
+        assert_eq!(near[0].uris, ["https://friend", "http://10.0.0.2:32400"]);
         let tokenless = r#"[{"name":"Shared","provides":"server","connections":[]}]"#;
         assert_eq!(block(servers(serve(json(tokenless)).trim_end_matches('/'), "tok")), Ok(vec![]));
     }

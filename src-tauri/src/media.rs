@@ -97,19 +97,27 @@ fn length(secs: Option<f64>) -> Option<Duration> {
 
 fn place_cover(dir: Option<&Path>, art: Option<(String, Vec<u8>)>) -> (Option<String>, Option<String>) {
     let Some((key, bytes)) = art else { return (None, None) };
-    let name = format!("cover-{key}.{}", crate::plex::image_type(&bytes).unwrap_or("jpeg"));
+    let name = format!("{}{key}.{}", cover_prefix(), crate::plex::image_type(&bytes).unwrap_or("jpeg"));
     let url = dir.and_then(|dir| {
         let path = dir.join(&name);
-        std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, bytes)).ok()?;
+        if std::fs::read(&path).ok().as_deref() != Some(&bytes[..]) {
+            let part = dir.join(format!("{name}.part"));
+            std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&part, bytes)).and_then(|()| std::fs::rename(&part, &path)).ok()?;
+        }
         tauri::Url::from_file_path(&path).ok().map(|u| u.to_string())
     });
     (url, Some(name))
 }
 
+fn cover_prefix() -> String {
+    format!("cover-{}-", std::process::id())
+}
+
 fn drop_old_covers(dir: Option<&Path>, keep: Option<&str>) {
     for f in dir.and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().into_owned();
-        if name.starts_with("cover-") && Some(name.as_str()) != keep {
+        let stale = || f.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_hours(24)));
+        if Some(name.as_str()) != keep && (name.starts_with(&cover_prefix()) || name.starts_with("cover-") && stale()) {
             let _ = std::fs::remove_file(f.path());
         }
     }
@@ -177,17 +185,32 @@ mod tests {
     fn one_cover_file_per_track_named_after_its_art() {
         let dir = std::env::temp_dir().join(format!("lento-covers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let own = |k: &str| format!("cover-{}-{k}", std::process::id());
         let (url, keep) = place_cover(Some(&dir), Some(("abc".into(), b"\x89PNG".to_vec())));
-        assert_eq!(keep.as_deref(), Some("cover-abc.png"));
-        assert!(url.unwrap().starts_with("file://") && dir.join("cover-abc.png").exists());
-        std::fs::write(dir.join("cover-old.jpeg"), b"x").unwrap();
+        assert_eq!(keep, Some(own("abc.png")));
+        assert!(url.unwrap().starts_with("file://") && dir.join(own("abc.png")).exists());
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let file = std::fs::File::options().write(true).open(dir.join(own("abc.png"))).unwrap();
+        file.set_modified(old).unwrap();
+        place_cover(Some(&dir), Some(("abc".into(), b"\x89PNG".to_vec())));
+        assert_eq!(std::fs::metadata(dir.join(own("abc.png"))).unwrap().modified().unwrap(), old, "the same cover is not written again");
+        std::fs::write(dir.join(own("old.jpeg")), b"x").unwrap();
+        std::fs::write(dir.join("cover-1-other.png"), b"x").unwrap();
+        std::fs::write(dir.join("cover-2-dead.png"), b"x").unwrap();
+        let day_old = std::time::SystemTime::now() - Duration::from_hours(25);
+        std::fs::File::options().write(true).open(dir.join("cover-2-dead.png")).unwrap().set_modified(day_old).unwrap();
+        std::fs::File::options().write(true).open(dir.join(own("abc.png"))).unwrap().set_modified(day_old).unwrap();
         std::fs::write(dir.join("other"), b"x").unwrap();
         drop_old_covers(Some(&dir), keep.as_deref());
         let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         left.sort();
-        assert_eq!(left, ["cover-abc.png", "other"]);
+        assert_eq!(
+            left,
+            ["cover-1-other.png".into(), own("abc.png"), "other".into()],
+            "a recent cover of another copy stays, a day-old one goes unless it is the one in use"
+        );
         assert_eq!(place_cover(Some(&dir), None), (None, None));
-        assert_eq!(place_cover(None, Some(("k".into(), vec![1]))), (None, Some("cover-k.jpeg".into())));
+        assert_eq!(place_cover(None, Some(("k".into(), vec![1]))), (None, Some(own("k.jpeg"))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
