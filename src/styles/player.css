@@ -88,14 +88,15 @@ footer {
 }
 .mode .one {
   position: absolute;
-  top: 3px;
-  right: 2px;
-  min-width: 12px;
-  padding: 1px 2px;
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: 9px;
-  font-weight: 700;
+  top: 1px;
+  right: 0;
+  min-width: 13px;
+  padding: 2px 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 800;
   line-height: 1;
   text-align: center;
 }
@@ -483,9 +484,6 @@ input[type='range']:hover:not(:disabled)::-webkit-slider-thumb,
 .art-btn:hover:not(:disabled) .art {
   filter: brightness(1.1);
 }
-body.np-open .mode .one {
-  background: none;
-}
 .form-actions .btn,
 .logs-head .btn {
   min-width: 104px;
@@ -499,10 +497,4 @@ body.np-open .mode .one {
 .right .icon-btn:hover:not(:disabled),
 .mode:not([aria-pressed='true']):hover {
   color: var(--text);
-}
-body:not(.np-open) .mode:hover:not(:disabled) .one {
-  background: linear-gradient(var(--hover), var(--hover)) var(--surface);
-}
-body:not(.np-open) .mode:active:not(:disabled) .one {
-  background: linear-gradient(var(--press), var(--press)) var(--surface);
 }

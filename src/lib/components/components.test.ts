@@ -864,11 +864,10 @@ describe('cursor', () => {
 });
 
 describe('feedback styles', () => {
-  it('keeps the repeat-one badge clear over the Now Playing art on hover and press', () => {
-    for (const state of ['hover', 'active']) {
-      expect(block(playerCss, `.mode:${state}:not(:disabled) .one`)).toBe('');
-      expect(block(playerCss, `body:not(.np-open) .mode:${state}:not(:disabled) .one`)).toContain('var(--surface)');
-    }
+  it('shows the repeat-one badge as a solid accent pill in every state', () => {
+    expect(block(playerCss, '.mode .one')).toContain('background: var(--accent);');
+    expect(block(playerCss, '.mode .one')).toContain('color: var(--on-accent);');
+    expect(playerCss).not.toMatch(/\.one \{[^}]*background: (?!var\(--accent\))/);
   });
 
   it('fades in the no-match message of a filtered grid each time it appears', () => {
