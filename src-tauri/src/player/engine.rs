@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::decode::{Dec, next_samples, open_decoder};
+use super::device::take_error;
 use super::download::{Cache, Reader};
 use super::output::{Open, Out};
 use super::resample::Resampler;
@@ -25,12 +26,13 @@ pub(super) struct Engine {
     pub(super) out: Option<Out>,
     pub(super) pending: Vec<f32>,
     pub(super) written: u64,
-    next_cmd: Option<Cmd>,
+    pub(super) next_cmd: Option<Cmd>,
     silent_run: usize,
     carry: Option<Resampler>,
     handling: bool,
     drained: bool,
     opening: Option<(usize, f64)>,
+    logged: Option<(String, Instant)>,
 }
 
 impl Engine {
@@ -52,6 +54,7 @@ impl Engine {
             handling: false,
             drained: false,
             opening: None,
+            logged: None,
         }
     }
 
@@ -97,7 +100,15 @@ impl Engine {
         match cmd {
             Some(Cmd::Queue { urls, index, at }) => {
                 if let Some((heard, next)) = self.can_swap(&urls, index) {
+                    self.opening = None;
                     self.swap(urls, index, heard, next);
+                    if self.dec.is_none()
+                        && let Some(i) = self.following()
+                    {
+                        self.sh.end.store(u64::MAX, Relaxed);
+                        let r = self.open(i, 0.0);
+                        self.report(r);
+                    }
                 } else {
                     let at = self.heard_at(&urls, index).unwrap_or(at);
                     self.restart(Some(urls), index, at);
@@ -127,14 +138,13 @@ impl Engine {
         let _ = self.sh.busy.try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
     }
 
-    fn crashed(&mut self) {
+    pub(super) fn crashed(&mut self) {
         for m in [&self.sh.error, &self.sh.lost, &self.sh.device] {
             m.clear_poison();
         }
         self.sh.marks.clear_poison();
         self.dec = None;
         self.pending.clear();
-        self.next_cmd = None;
         self.opening = None;
         self.cache = Cache::default();
         self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
@@ -145,15 +155,17 @@ impl Engine {
         }
     }
 
-    pub(super) fn drop_lost_output(&mut self) -> bool {
-        let Some(e) = self.sh.lost.lock().unwrap().take() else { return false };
+    pub(super) fn drop_lost_output(&mut self) -> Option<String> {
+        take_error(&self.sh, &mut self.logged, Instant::now());
+        let e = self.sh.lost.lock().unwrap().take()?;
         self.dec = None;
         self.pending.clear();
         self.out = None;
         self.sh.end.store(self.sh.played.load(Relaxed), Relaxed);
         log(format!("audio output lost: {e}"));
-        *self.sh.error.lock().unwrap() = Some(format!("audio output: {e}"));
-        true
+        let e = format!("audio output: {e}");
+        *self.sh.error.lock().unwrap() = Some(e.clone());
+        Some(e)
     }
 
     pub(super) fn load(&mut self, urls: Option<Vec<String>>) {
@@ -173,9 +185,9 @@ impl Engine {
         let mut device = self.sh.device.lock().unwrap();
         if *device == id {
             drop(device);
+            let heard = self.heard().filter(|_| self.sh.end.load(Relaxed) == u64::MAX);
             if self.dec.is_none()
-                && self.sh.end.load(Relaxed) == u64::MAX
-                && let Some((index, at)) = self.heard()
+                && let Some((index, at)) = heard.or(self.opening)
             {
                 self.restart(None, index, at);
             }
@@ -258,14 +270,20 @@ impl Engine {
         .map_err(|e| dl.buf.lock().unwrap().error.clone().map_or(e, |d| format!("download failed: {d}")))?;
         dec.dl = Some(dl);
         let channels = dec.channels.max(2);
-        self.output(dec.rate, channels)?;
+        let fresh = self.output(dec.rate, channels)?;
         let rate = self.out.as_ref().map_or(dec.rate, |o| o.rate);
         if rate != dec.rate {
             let carried = self.carry.take().filter(|r| r.fits(dec.rate, rate, channels));
             dec.resample = Some(carried.unwrap_or_else(|| Resampler::new(dec.rate, rate, channels)));
         }
         self.carry = None;
-        self.sh.marks.lock().unwrap().push(Mark { index, frame: self.written, offset: at, rate, source: dec.rate });
+        let sh = self.sh.clone();
+        let mut marks = sh.marks.lock().unwrap();
+        if fresh {
+            self.forget(&mut marks);
+        }
+        marks.push(Mark { index, frame: self.written, offset: at, rate, source: dec.rate });
+        drop(marks);
         *self.sh.error.lock().unwrap() = None;
         self.index = index;
         self.dec = Some(dec);
@@ -289,19 +307,24 @@ impl Engine {
         if next_samples(d, &mut self.pending) {
             return;
         }
-        let failed = d.dl.as_ref().and_then(|dl| dl.buf.lock().unwrap().error.clone());
+        let failed = d.dl.as_ref().and_then(|dl| dl.buf.lock().unwrap().error.clone()).map(|e| format!("download failed: {e}"));
+        if let (None, Some(e)) = (&failed, d.failed.take()) {
+            let url = self.queue.get(self.index).map_or("", |u| u.split('?').next().unwrap_or_default());
+            log(format!("could not decode the rest of /{}: {e}", url.splitn(4, '/').nth(3).unwrap_or(url)));
+        }
         self.carry = self.dec.take().and_then(|d| d.resample);
         let silent = self.sh.marks.lock().unwrap().last().is_some_and(|m| m.frame == self.written);
         self.silent_run = if silent { self.silent_run + 1 } else { 0 };
         let looping = self.silent_run >= self.queue.len();
         if self.sh.cmds.load(SeqCst) > 0 {
         } else if let Some(e) = failed {
-            self.report(Err(format!("download failed: {e}")));
+            self.report(Err(e));
         } else if let (false, Some(i)) = (looping, self.following()) {
             let r = self.open(i, 0.0);
             self.report(r);
         } else {
-            self.sh.end.store(self.written, Relaxed);
+            let tail = self.carry.take().map_or(0, |mut r| r.flush(&mut self.pending));
+            self.sh.end.store(self.written + tail, Relaxed);
         }
     }
 
@@ -314,14 +337,14 @@ impl Engine {
         self.pending.is_empty()
     }
 
-    fn output(&mut self, rate: u32, channels: usize) -> Result<(), String> {
+    pub(super) fn output(&mut self, rate: u32, channels: usize) -> Result<bool, String> {
         if self.out.as_ref().is_some_and(|o| (o.want == rate || o.rate == rate) && o.channels == channels) {
-            return Ok(());
+            return Ok(false);
         }
         let mut drained: Option<Instant> = None;
         while self.out.is_some() && self.written > 0 && drained.is_none_or(|t| t.elapsed() < GRACE) {
-            if self.drop_lost_output() {
-                break;
+            if let Some(e) = self.drop_lost_output() {
+                return Err(e);
             }
             if self.next_cmd.is_some() {
                 return Err("interrupted".into());
@@ -333,11 +356,18 @@ impl Engine {
         }
         self.out = None;
         let opened = (self.open_output)(&self.sh, rate, channels);
+        if opened.is_err() {
+            let sh = self.sh.clone();
+            self.forget(&mut sh.marks.lock().unwrap());
+        }
+        self.out = Some(opened?);
+        Ok(true)
+    }
+
+    fn forget(&mut self, marks: &mut Vec<Mark>) {
+        marks.clear();
         self.written = 0;
         self.sh.played.store(0, Relaxed);
         self.sh.end.store(u64::MAX, Relaxed);
-        self.sh.marks.lock().unwrap().clear();
-        self.out = Some(opened?);
-        Ok(())
     }
 }

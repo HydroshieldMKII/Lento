@@ -68,3 +68,13 @@ fn keeps_channels_apart() {
     r.run(&mut buf);
     assert!(buf.chunks(2).skip(200).all(|f| (f[0] - 1.0).abs() < 1e-5 && (f[1] + 1.0).abs() < 1e-5));
 }
+
+#[test]
+fn a_flush_plays_out_the_last_input_frames() {
+    let mut r = Resampler::new(48_000, 44_100, 2);
+    let mut out = sine(48_000, 440.0, 48_000);
+    r.run(&mut out);
+    let frames = r.flush(&mut out);
+    assert!(frames > 0);
+    assert_eq!(out.len(), 44_100 * 2, "every input frame has its output");
+}

@@ -10,7 +10,19 @@ fn info(rate: u32) -> Output {
 }
 
 fn fade(gain: f32) -> Fade {
-    Fade { gain, ..Fade::new(2) }
+    Fade { gain, volume: 1.0, ..Fade::new(&Shared::default(), 2) }
+}
+
+#[test]
+fn a_new_stream_starts_at_the_set_volume() {
+    let sh = Arc::new(Shared::default());
+    sh.volume.store(0.1f32.to_bits(), Relaxed);
+    let (prod, mut cons) = ring(1000, 2);
+    let mut out = Out::new(&sh, Box::new(()), prod, info(1000));
+    out.push(&mut vec![1.0; 1000]);
+    let mut buf = [0.0; 1000];
+    fill(&sh, &mut cons, 2, &mut buf, &mut Fade { gain: 1.0, ..Fade::new(&sh, 2) });
+    assert!(buf.iter().all(|s| *s <= 0.1), "no burst at full volume");
 }
 
 #[test]
@@ -24,7 +36,8 @@ fn fill_plays_what_was_pushed_and_counts_frames() {
     assert_eq!(pending, [0.5]);
     let mut buf = [9.0; 6];
     fill(&sh, &mut cons, 2, &mut buf, &mut fade(1.0));
-    assert_eq!(buf, [0.1, 0.2, 0.3, 0.4, 0.0, 0.0], "silence once the ring is empty");
+    let held = 255.0 / 256.0;
+    assert_eq!(buf, [0.1, 0.2, 0.3, 0.4, 0.3 * held, 0.4 * held], "running dry fades the last frame out");
     assert_eq!(sh.played.load(Relaxed), 2);
 }
 
@@ -114,7 +127,7 @@ fn a_fade_that_runs_out_of_frames_decays_the_last_one() {
         let mut cons = ones(&sh, 100);
         sh.paused.store(true, Relaxed);
         let mut buf = vec![9.0; 600];
-        fill(&sh, &mut cons, 2, &mut buf, &mut fade(1.0));
+        fill(&sh, &mut cons, 2, &mut buf, &mut Fade { volume, ..fade(1.0) });
         assert_eq!(buf, ramp.iter().map(|s| s * volume).collect::<Vec<_>>(), "the held frame keeps the ramp going to 0");
         assert_eq!(sh.played.load(Relaxed), 100, "held frames are not counted");
     }
@@ -182,10 +195,39 @@ fn fill_taps_the_played_frames_as_mono_before_the_volume() {
     let mut out = Out::new(&sh, Box::new(()), prod, info(10));
     out.push(&mut vec![0.2, 0.4, 0.6, 0.8]);
     let (tap, mut heard) = rtrb::RingBuffer::new(1);
-    let mut f = Fade { tap: Some(tap), ..fade(1.0) };
+    let mut f = Fade { tap: Some(tap), volume: 0.5, ..fade(1.0) };
     let mut buf = [0.0; 4];
     fill(&sh, &mut cons, 2, &mut buf, &mut f);
     assert_eq!(buf, [0.1, 0.2, 0.3, 0.4], "the speakers get the volume");
     assert!((heard.pop().unwrap() - 0.3).abs() < 1e-6, "the meter gets the full signal");
     assert!(heard.pop().is_err(), "a full tap drops frames instead of waiting");
+}
+
+#[test]
+fn a_volume_change_ramps_across_the_buffer() {
+    let sh = Arc::new(Shared::default());
+    let mut cons = ones(&sh, 8);
+    sh.volume.store(0f32.to_bits(), Relaxed);
+    let (mut buf, mut f) = (vec![9.0; 8], fade(1.0));
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!(buf, [0.75, 0.75, 0.5, 0.5, 0.25, 0.25, 0.0, 0.0], "no step to the new volume");
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!(buf, [0.0; 8], "then it holds");
+}
+
+#[test]
+fn running_dry_fades_out_and_the_music_fades_back_in() {
+    let sh = Arc::new(Shared::default());
+    sh.volume.store(1f32.to_bits(), Relaxed);
+    let (prod, mut cons) = ring(1_000, 2);
+    let mut out = Out::new(&sh, Box::new(()), prod, info(1_000));
+    out.push(&mut vec![1.0; 20]);
+    let (mut buf, mut f) = (vec![9.0; 600], fade(1.0));
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!(buf[..20], [1.0; 20]);
+    assert_eq!(buf[20], 255.0 / 256.0, "no cut to silence");
+    assert_eq!((f.gain, sh.played.load(Relaxed)), (0.0, 10));
+    out.push(&mut vec![1.0; 600]);
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!(buf[0], 1.0 / 256.0, "the music comes back with a fade in");
 }

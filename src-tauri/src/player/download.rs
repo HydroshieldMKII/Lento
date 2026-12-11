@@ -46,7 +46,7 @@ fn fill(d: &Arc<Dl>, url: &str) -> Result<(), String> {
     if let Some(len) = resp.content_length() {
         let mut b = d.buf.lock().unwrap();
         b.len = Some(len);
-        b.bytes.reserve_exact(len.min(1 << 30) as usize);
+        let _ = b.bytes.try_reserve_exact(len.min(64 << 20) as usize);
     }
     let mut chunk = vec![0; 64 * 1024];
     loop {
@@ -91,6 +91,11 @@ impl Cache {
     }
 
     pub(super) fn trim(&mut self, budget: usize) {
+        let mut newer = self.0.len();
+        self.0.retain(|(_, d)| {
+            newer -= 1;
+            newer < 3 || Arc::strong_count(d) != 2 || d.buf.lock().unwrap().done
+        });
         while self.0.len() > 5 || self.size() > budget {
             let older = &self.0[..self.0.len().saturating_sub(1)];
             let Some(i) = older.iter().position(|(_, d)| Arc::strong_count(d) <= 1 + usize::from(!d.buf.lock().unwrap().done)) else {

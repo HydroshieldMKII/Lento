@@ -9,8 +9,8 @@ use crate::log::log;
 
 pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, String> {
     let host = cpal::default_host();
-    let chosen = sh.device.lock().unwrap().clone().and_then(|s| s.parse::<cpal::DeviceId>().ok()).and_then(|id| host.device_by_id(&id));
-    if let Some(device) = chosen {
+    let stored = sh.device.lock().unwrap().clone();
+    if let Some(device) = chosen(&host, stored.as_deref()) {
         match start(sh, &host, &device, rate, channels) {
             Ok(out) => return Ok(out),
             Err(e) => log(format!("chosen output failed, trying the system default: {e}")),
@@ -18,6 +18,18 @@ pub(super) fn open(sh: &Arc<Shared>, rate: u32, channels: usize) -> Result<Out, 
     }
     let device = host.default_output_device().ok_or("no audio output device")?;
     start(sh, &host, &device, rate, channels).inspect_err(|e| log(format!("output failed: {e}")))
+}
+
+pub(super) fn chosen(host: &cpal::Host, id: Option<&str>) -> Option<cpal::Device> {
+    let found = find(host, id?);
+    if found.is_none() {
+        log("saved output device not found, using the default");
+    }
+    found
+}
+
+pub(super) fn find(host: &cpal::Host, id: &str) -> Option<cpal::Device> {
+    id.parse::<cpal::DeviceId>().ok().and_then(|id| host.device_by_id(&id))
 }
 
 fn start(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, channels: usize) -> Result<Out, String> {
@@ -39,16 +51,13 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, 
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
-    let mut logged = None;
-    let mut fade = Fade::new(channels);
+    let mut fade = Fade::new(sh, channels);
     fade.tap = Some(sh.meter.lock().unwrap().tap());
     let stream = device
         .build_output_stream(
             config,
             move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&play, &mut cons, channels, out, &mut fade),
-            move |e| {
-                stream_error(&lost, &mut logged, &e, Instant::now());
-            },
+            move |e| stream_error(&lost, e),
             Some(Duration::from_secs(5)),
         )
         .map_err(|e| format!("{e} (output at {rate} Hz, {channels} ch)"))?;
@@ -65,9 +74,20 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, 
 
 pub(super) const QUIET: Duration = Duration::from_secs(5);
 
-pub(super) fn stream_error(sh: &Shared, last: &mut Option<(String, Instant)>, e: &cpal::Error, now: Instant) -> bool {
+pub(super) fn stream_error(sh: &Shared, e: cpal::Error) {
+    let lost = gone(&e);
+    let slot = if lost { Ok(sh.notice.lock().unwrap()) } else { sh.notice.try_lock().map_err(drop) };
+    if let Ok(mut slot) = slot
+        && (lost || slot.is_none())
+    {
+        *slot = Some(e);
+    }
+}
+
+pub(super) fn take_error(sh: &Shared, last: &mut Option<(String, Instant)>, now: Instant) -> bool {
+    let Some(e) = sh.notice.lock().unwrap().take() else { return false };
     let text = e.to_string();
-    if e.kind() == cpal::ErrorKind::DeviceNotAvailable {
+    if gone(&e) {
         *sh.lost.lock().unwrap() = Some(text);
         return false;
     }
@@ -79,8 +99,32 @@ pub(super) fn stream_error(sh: &Shared, last: &mut Option<(String, Instant)>, e:
     true
 }
 
-const SKIP: [&str; 12] =
-    ["surround", "null", "dmix", "dsnoop", "samplerate", "speexrate", "lavrate", "jack", "oss", "upmix", "vdownmix", "usbstream"];
+fn gone(e: &cpal::Error) -> bool {
+    matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated)
+}
+
+const SKIP: [&str; 16] = [
+    "surround",
+    "null",
+    "dmix",
+    "dsnoop",
+    "samplerate",
+    "speexrate",
+    "lavrate",
+    "jack",
+    "oss",
+    "upmix",
+    "vdownmix",
+    "usbstream",
+    "hw:",
+    "front:",
+    "iec958:",
+    "hdmi:",
+];
+
+pub(super) fn skipped(id: &str) -> bool {
+    SKIP.iter().any(|p| id.starts_with(p))
+}
 
 pub fn list() -> Vec<Found> {
     let host = cpal::default_host();
@@ -89,7 +133,7 @@ pub fn list() -> Vec<Found> {
         .flatten()
         .filter_map(|d| {
             let id = d.id().ok()?;
-            let skip = cfg!(target_os = "linux") && SKIP.iter().any(|p| id.id().starts_with(p));
+            let skip = cfg!(target_os = "linux") && skipped(id.id());
             (!skip).then(|| Found { name: d.description().map_or_else(|_| id.id().to_string(), |n| n.to_string()), id: id.to_string() })
         })
         .collect()

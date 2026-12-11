@@ -59,13 +59,14 @@ pub(super) const FADE: usize = 256;
 
 pub(super) struct Fade {
     pub(super) gain: f32,
+    pub(super) volume: f32,
     pub(super) last: Vec<f32>,
     pub(super) tap: Option<rtrb::Producer<f32>>,
 }
 
 impl Fade {
-    pub(super) fn new(channels: usize) -> Self {
-        Self { gain: 0.0, last: vec![0.0; channels], tap: None }
+    pub(super) fn new(sh: &Shared, channels: usize) -> Self {
+        Self { gain: 0.0, volume: f32::from_bits(sh.volume.load(Relaxed)), last: vec![0.0; channels], tap: None }
     }
 }
 
@@ -94,7 +95,7 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
         chunk.commit(n);
     }
     let mut end = n;
-    if stop {
+    if stop || frames < out.len() / channels {
         for frame in out[n..].chunks_exact_mut(channels) {
             if fade.gain == 0.0 {
                 break;
@@ -105,14 +106,10 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
             }
             end += channels;
         }
-    } else if frames < out.len() / channels {
-        fade.last.fill(0.0);
     }
-    if flush && fade.gain == 0.0 {
-        if let Ok(chunk) = cons.read_chunk(cons.slots()) {
-            chunk.commit_all();
-        }
-        sh.flush.store(false, Release);
+    let flushed = flush && fade.gain == 0.0;
+    if flushed && let Ok(chunk) = cons.read_chunk(cons.slots()) {
+        chunk.commit_all();
     }
     out[end..].fill(0.0);
     if let Some(tap) = fade.tap.as_mut() {
@@ -121,10 +118,19 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
             let _ = tap.push(frame.iter().sum::<f32>() / channels as f32);
         }
     }
-    let bits = sh.volume.load(Relaxed);
-    if bits != 1f32.to_bits() {
-        let volume = f32::from_bits(bits);
-        out[..end].iter_mut().for_each(|s| *s *= volume);
+    let volume = f32::from_bits(sh.volume.load(Relaxed));
+    if volume.to_bits() != 1f32.to_bits() || fade.volume.to_bits() != 1f32.to_bits() {
+        let slope = (volume - fade.volume) / (end / channels).max(1) as f32;
+        for (i, frame) in out[..end].chunks_exact_mut(channels).enumerate() {
+            let gain = fade.volume + slope * (i + 1) as f32;
+            for s in frame {
+                *s *= gain;
+            }
+        }
     }
+    fade.volume = volume;
     sh.played.fetch_add((n / channels) as u64, Relaxed);
+    if flushed {
+        sh.flush.store(false, Release);
+    }
 }

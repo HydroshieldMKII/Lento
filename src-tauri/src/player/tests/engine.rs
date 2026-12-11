@@ -96,7 +96,9 @@ fn a_crash_while_decoding_is_reported_and_the_engine_lives_on() {
 
 #[test]
 fn the_next_two_tracks_are_fetched_ahead_one_after_the_other() {
-    let files = serve_files(vec![wav(100, 16, 2, &[0; 40]); 4]);
+    let mut files = serve_files(vec![wav(100, 16, 2, &[0; 40]); 4]);
+    let slow = wav(100, 16, 2, &[0; 40]);
+    files[1] = super::serve(slow.len(), vec![(std::time::Duration::from_millis(400), slow)]);
     let mut e = engine(&files.iter().map(String::as_str).collect::<Vec<_>>(), 0);
     e.dec = Some(open_decoder(Box::new(Cursor::new(wav(100, 16, 2, &vec![0; 40_000]))), 0.0).unwrap());
     e.decode();
@@ -133,11 +135,23 @@ fn a_lost_device_ends_playback_with_an_error() {
     e.written = 100;
     e.sh.played.store(40, Relaxed);
     *e.sh.lost.lock().unwrap() = Some("device unplugged".into());
-    assert!(e.drop_lost_output());
+    assert_eq!(e.drop_lost_output().as_deref(), Some("audio output: device unplugged"));
     assert!(e.pending.is_empty() && e.dec.is_none() && e.out.is_none());
     assert_eq!(e.sh.end.load(Relaxed), 40);
     assert_eq!(e.sh.error.lock().unwrap().as_deref(), Some("audio output: device unplugged"));
-    assert!(!e.drop_lost_output());
+    assert_eq!(e.drop_lost_output(), None);
+}
+
+#[test]
+fn a_device_lost_while_waiting_to_change_rate_stops_with_its_error() {
+    let files = serve_files(vec![super::silence(44_100, 0.1)]);
+    let mut e = engine(&[&files[0]], 0);
+    e.out = Some(fake_device(&e.sh, 8_000, 2));
+    e.sh.paused.store(true, Relaxed);
+    e.written = 100;
+    *e.sh.lost.lock().unwrap() = Some("device unplugged".into());
+    assert_eq!(e.open(0, 0.0).unwrap_err(), "audio output: device unplugged");
+    assert!(e.out.is_none(), "fell back to another device");
 }
 
 #[test]
@@ -209,6 +223,7 @@ fn gapless(rate: u32, device: u32, open: super::super::output::Open) {
     let mut whole = super::super::resample::Resampler::new(rate, device, 2);
     let mut all = vec![0.0; n * 4];
     whole.run(&mut all);
+    whole.flush(&mut all);
     assert_eq!(got, all.len(), "{rate} Hz files on a {device} Hz device");
 }
 
@@ -253,6 +268,15 @@ fn the_last_track_stays_reported_while_the_output_reopens_for_the_next_rate() {
 }
 
 #[test]
+fn the_playing_track_stays_reported_until_the_next_one_is_marked() {
+    let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = serve_files(vec![super::silence(44_100, 0.1)]);
+    e.open(0, 0.0).unwrap();
+    assert!(e.output(48_000, 2).unwrap());
+    assert_eq!(e.sh.marks.lock().unwrap().len(), 1, "the status would show nothing playing");
+}
+
+#[test]
 fn a_new_output_forgets_where_the_old_one_ended() {
     let mut e = Engine::new(mpsc::channel().1, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
     e.queue = serve_files(vec![super::silence(44_100, 0.1), super::silence(48_000, 0.1)]);
@@ -273,4 +297,81 @@ fn the_same_device_again_resumes_a_track_its_command_interrupted() {
     tx.send(Cmd::Device(None)).unwrap();
     e.step();
     assert!(e.dec.is_some(), "the track stopped for good");
+}
+
+#[test]
+fn a_queue_edit_while_the_last_read_track_plays_out_keeps_it_and_plays_on() {
+    let files = serve_files(vec![super::silence(8_000, 0.2), super::silence(8_000, 0.2)]);
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.sh.paused.store(true, Relaxed);
+    e.queue = vec![files[0].clone()];
+    e.open(0, 0.0).unwrap();
+    while e.dec.is_some() || !e.pending.is_empty() {
+        e.step();
+    }
+    let written = e.written;
+    assert_eq!(e.sh.end.load(Relaxed), written);
+    tx.send(Cmd::Queue { urls: files.clone(), index: 0, at: 0.0 }).unwrap();
+    e.step();
+    assert_eq!(e.written, written, "the track restarted");
+    assert_eq!(e.sh.marks.lock().unwrap().iter().map(|m| m.index).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(e.sh.end.load(Relaxed), u64::MAX);
+    tx.send(Cmd::Queue { urls: files, index: 1, at: 0.0 }).unwrap();
+    e.sh.played.store(written, Relaxed);
+    e.sh.end.store(written, Relaxed);
+    e.dec = None;
+    e.step();
+    assert_eq!(e.written, 0, "a track that already ended plays again from where the page asks");
+}
+
+#[test]
+fn a_track_the_decoder_gives_up_on_is_logged_and_the_next_one_plays() {
+    let files = serve_files(vec![b"x".to_vec(), wav(44_100, 16, 2, &[0; 400])]);
+    let mut e = engine(&[&format!("{}?X-Plex-Token=secret", files[0]), &files[1]], 0);
+    let mut d = open_decoder(Box::new(Cursor::new(wav(44_100, 16, 1, &[0; 4000]))), 0.0).unwrap();
+    d.channels = 2;
+    e.dec = Some(d);
+    e.decode();
+    assert_eq!(*e.sh.error.lock().unwrap(), None);
+    assert_eq!(e.index, 1, "the next track opened");
+    assert!(crate::log::logs().iter().any(|l| l.text == "could not decode the rest of /0.wav: a packet has 1 channels, the track 2"));
+}
+
+#[test]
+fn an_output_error_from_the_device_thread_is_logged_by_the_engine() {
+    let mut e = engine(&["a"], 0);
+    *e.sh.notice.lock().unwrap() = Some(cpal::Error::with_message(cpal::ErrorKind::Xrun, "notice-check xrun"));
+    e.step();
+    assert!(crate::log::logs().iter().any(|l| l.text == "audio output: notice-check xrun"));
+    assert!(e.sh.notice.lock().unwrap().is_none());
+}
+
+#[test]
+fn a_command_that_arrived_before_a_crash_is_still_handled() {
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.sh.busy.store(1, SeqCst);
+    e.sh.cmds.store(1, SeqCst);
+    e.next_cmd = Some(Cmd::Stop);
+    e.crashed();
+    drop(tx);
+    e.step();
+    assert_eq!(e.sh.busy.load(SeqCst), 0, "the player would stay busy for good");
+}
+
+#[test]
+fn a_queue_edit_that_keeps_the_track_forgets_an_interrupted_open() {
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = urls(&["a"]);
+    assert!(e.open(7, 0.0).is_err());
+    e.dec = Some(open_decoder(Box::new(Cursor::new(wav(44_100, 16, 2, &[0; 400]))), 0.0).unwrap());
+    e.sh.marks.lock().unwrap().push(Mark { index: 0, frame: 0, offset: 0.0, rate: 44_100, source: 44_100 });
+    tx.send(Cmd::Queue { urls: urls(&["a"]), index: 0, at: 0.0 }).unwrap();
+    e.step();
+    e.sh.cmds.store(1, SeqCst);
+    tx.send(Cmd::Device(Some("other".into()))).unwrap();
+    e.step();
+    assert!(e.dec.is_some(), "a device change restarted another track");
 }

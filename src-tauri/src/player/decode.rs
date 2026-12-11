@@ -20,6 +20,7 @@ pub(super) struct Dec {
     pub(super) dl: Option<Arc<Dl>>,
     pub(super) prefetched: Vec<String>,
     pub(super) resample: Option<Resampler>,
+    pub(super) failed: Option<String>,
     skip: u64,
     done: bool,
 }
@@ -51,7 +52,7 @@ pub(super) fn open_decoder(src: Box<dyn MediaSource>, at: f64) -> Result<Dec, St
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), resample: None, skip, done })
+    Ok(Dec { format, decoder, track, rate, channels, dl: None, prefetched: Vec::new(), resample: None, failed: None, skip, done })
 }
 
 pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
@@ -59,12 +60,22 @@ pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
         return false;
     }
     loop {
-        let Ok(Some(packet)) = d.format.next_packet() else { return false };
+        let packet = match d.format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => return false,
+            Err(e) => {
+                d.failed = Some(e.to_string());
+                return false;
+            }
+        };
         if packet.track_id != d.track {
             continue;
         }
         match d.decoder.decode(&packet) {
-            Ok(buf) if buf.num_planes() != d.channels => return false,
+            Ok(buf) if buf.num_planes() != d.channels => {
+                d.failed = Some(format!("a packet has {} channels, the track {}", buf.num_planes(), d.channels));
+                return false;
+            }
             Ok(buf) => {
                 buf.copy_to_vec_interleaved(out);
                 let early = (d.skip as usize).min(out.len() / d.channels);
@@ -79,7 +90,10 @@ pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
                 return true;
             }
             Err(Error::DecodeError(_)) => {}
-            Err(_) => return false,
+            Err(e) => {
+                d.failed = Some(e.to_string());
+                return false;
+            }
         }
     }
 }

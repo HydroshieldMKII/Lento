@@ -26,6 +26,13 @@ impl Resampler {
         (self.from, self.to, self.hist.len()) == (from, to, channels)
     }
 
+    pub(super) fn flush(&mut self, out: &mut Vec<f32>) -> u64 {
+        let mut tail = vec![0.0; self.width / 2 * self.hist.len()];
+        self.run(&mut tail);
+        out.extend_from_slice(&tail);
+        (tail.len() / self.hist.len()) as u64
+    }
+
     pub(super) fn run(&mut self, samples: &mut Vec<f32>) {
         let ch = self.hist.len();
         for (c, h) in self.hist.iter_mut().enumerate() {

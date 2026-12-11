@@ -19,7 +19,8 @@ impl Engine {
         let marks = self.sh.marks.lock().unwrap();
         let heard = marks.iter().rposition(|m| m.frame <= played)?;
         let url = urls.get(index)?;
-        if self.dec.is_none() || self.queue.get(marks[heard].index) != Some(url) {
+        let drained = self.dec.is_none() && (marks.len() - heard > 1 || played >= self.sh.end.load(Relaxed));
+        if drained || self.queue.get(marks[heard].index) != Some(url) {
             return None;
         }
         match marks.len() - heard {

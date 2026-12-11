@@ -23,7 +23,7 @@ pub struct Hardware {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn hardware() -> Vec<Hardware> {
+pub(super) fn hardware(_: Option<&str>) -> Vec<Hardware> {
     asound(std::path::Path::new("/proc/asound"))
 }
 
@@ -55,9 +55,12 @@ pub(super) fn asound(root: &std::path::Path) -> Vec<Hardware> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn hardware() -> Vec<Hardware> {
+pub(super) fn hardware(chosen: Option<&str>) -> Vec<Hardware> {
     use cpal::traits::{DeviceTrait, HostTrait};
-    let Some(device) = cpal::default_host().default_output_device() else { return vec![] };
+    let host = cpal::default_host();
+    let Some(device) = chosen.and_then(|id| super::device::find(&host, id)).or_else(|| host.default_output_device()) else {
+        return vec![];
+    };
     let Ok(config) = device.default_output_config() else { return vec![] };
     vec![Hardware {
         name: device.description().map(|d| d.to_string()).unwrap_or_default(),
@@ -68,7 +71,7 @@ pub(super) fn hardware() -> Vec<Hardware> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn hardware() -> Vec<Hardware> {
+pub(super) fn hardware(_: Option<&str>) -> Vec<Hardware> {
     vec![]
 }
 

@@ -35,6 +35,7 @@ fn a_packet_with_other_channels_than_the_header_ends_the_track() {
     let mut d = open_decoder(Box::new(Cursor::new(wav(44_100, 16, 1, &[0; 4000]))), 0.0).unwrap();
     d.channels = 2;
     assert!(!next_samples(&mut d, &mut vec![]));
+    assert_eq!(d.failed.as_deref(), Some("a packet has 1 channels, the track 2"));
 }
 
 #[test]
@@ -51,4 +52,16 @@ fn a_seek_past_the_end_opens_with_nothing_left() {
     let mut out = Vec::new();
     assert!(!next_samples(&mut d, &mut out));
     assert_eq!(out, Vec::<f32>::new());
+}
+
+#[test]
+fn a_file_cut_short_ends_with_its_error_and_a_whole_one_without() {
+    let file = silence(8_000, 1.0);
+    let mut whole = open_decoder(Box::new(Cursor::new(file.clone())), 0.0).unwrap();
+    decode_all(&mut whole);
+    assert_eq!(whole.failed, None);
+    let cut = file[..file.len() * 3 / 4].to_vec();
+    let mut d = open_decoder(Box::new(Cursor::new(cut)), 0.0).unwrap();
+    decode_all(&mut d);
+    assert!(d.failed.as_deref().is_some_and(|e| e.contains("end of file")), "{:?}", d.failed);
 }

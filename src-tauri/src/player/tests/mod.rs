@@ -139,7 +139,7 @@ fn lagging_device(sh: &Arc<Shared>, rate: u32, channels: usize, lag: Duration, c
     let (s, halt, last) = (sh.clone(), stop.halt.clone(), stop.last.clone());
     thread::spawn(move || {
         let mut buf = vec![0.0; 256 * channels];
-        let mut fade = Fade::new(channels);
+        let mut fade = Fade::new(&s, channels);
         while !halt.load(SeqCst) {
             let before = s.played.load(SeqCst);
             fill(&s, &mut cons, channels, &mut buf, &mut fade);

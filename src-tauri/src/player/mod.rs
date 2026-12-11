@@ -72,6 +72,7 @@ struct Shared {
     marks: Mutex<Vec<Mark>>,
     error: Mutex<Option<String>>,
     lost: Mutex<Option<String>>,
+    notice: Mutex<Option<cpal::Error>>,
     output: Mutex<Option<Output>>,
     device: Mutex<Option<String>>,
     cmds: AtomicUsize,
@@ -99,11 +100,18 @@ impl Player {
     }
 
     pub fn send(&self, cmd: Cmd) {
+        let counted = !matches!(cmd, Cmd::Queue { .. });
         self.sh.busy.fetch_add(1, SeqCst);
-        if !matches!(cmd, Cmd::Queue { .. }) {
+        if counted {
             self.sh.cmds.fetch_add(1, SeqCst);
         }
-        let _ = self.tx.send(cmd);
+        if self.tx.send(cmd).is_err() {
+            self.sh.busy.fetch_sub(1, SeqCst);
+            if counted {
+                self.sh.cmds.fetch_sub(1, SeqCst);
+            }
+            *self.sh.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some("the audio engine stopped".into());
+        }
     }
 
     pub fn set_repeat(&self, mode: u8) {
@@ -123,8 +131,8 @@ impl Player {
     }
 
     pub fn status(&self) -> Status {
-        let played = self.sh.played.load(Relaxed);
         let marks = self.sh.marks.lock().unwrap();
+        let played = self.sh.played.load(Relaxed);
         let mark = marks.iter().rev().find(|m| m.frame <= played).filter(|_| played < self.sh.end.load(Relaxed));
         let busy = self.sh.busy.load(SeqCst) > 0;
         Status {
@@ -144,6 +152,11 @@ impl Player {
     }
 
     pub fn audio_info(&self) -> AudioInfo {
-        AudioInfo { output: self.sh.output.lock().unwrap().clone(), hardware: system::hardware(), rate_matching: system::rate_matching() }
+        let device = self.sh.device.lock().unwrap().clone();
+        AudioInfo {
+            output: self.sh.output.lock().unwrap().clone(),
+            hardware: system::hardware(device.as_deref()),
+            rate_matching: system::rate_matching(),
+        }
     }
 }

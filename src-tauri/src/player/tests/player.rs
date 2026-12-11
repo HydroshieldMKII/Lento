@@ -31,6 +31,16 @@ fn status_reports_busy_and_ended() {
 }
 
 #[test]
+fn a_command_to_a_stopped_engine_is_reported_not_left_waiting() {
+    let p = Player { tx: mpsc::channel().0, sh: Arc::new(Shared::default()) };
+    p.send(Cmd::Stop);
+    let s = p.status();
+    assert!(!s.busy, "busy forever");
+    assert_eq!(s.error.as_deref(), Some("the audio engine stopped"));
+    assert_eq!(p.sh.cmds.load(SeqCst), 0);
+}
+
+#[test]
 fn stop_clears_the_last_error() {
     let p = player();
     *p.sh.error.lock().unwrap() = Some("download failed".into());
@@ -303,6 +313,18 @@ fn a_device_change_while_loading_still_plays() {
     until("playing", || p.status().index == Some(0));
     assert_eq!(p.status().error, None);
     assert_eq!(*p.sh.device.lock().unwrap(), Some("other".to_string()));
+}
+
+#[test]
+fn the_same_device_chosen_while_loading_still_plays() {
+    let p = player();
+    let w = silence(8_000, 5.0);
+    let url = serve(w.len(), vec![(Duration::from_millis(800), w)]);
+    play(&p, &[url], 0, 0.0);
+    thread::sleep(Duration::from_millis(200));
+    p.send(Cmd::Device(None));
+    until("playing", || p.status().index == Some(0));
+    assert_eq!(p.status().error, None);
 }
 
 #[test]

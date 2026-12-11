@@ -133,3 +133,22 @@ fn the_cache_keeps_a_file_still_being_played_even_over_budget() {
     assert_eq!(c.0.iter().map(|(u, _)| u.as_str()).collect::<Vec<_>>(), ["playing", "next"]);
     assert!(Arc::ptr_eq(&c.0[0].1, &playing));
 }
+
+#[test]
+fn the_cache_drops_abandoned_downloads_but_keeps_the_newest_and_the_playing_one() {
+    let entries = ["abandoned", "playing", "a", "b", "c"].map(|u| (u.to_string(), Arc::new(Dl::default())));
+    let threads = entries.clone();
+    let playing = entries[1].1.clone();
+    let mut c = Cache(entries.into());
+    c.trim(usize::MAX);
+    assert_eq!(c.0.iter().map(|(u, _)| u.as_str()).collect::<Vec<_>>(), ["playing", "a", "b", "c"]);
+    drop((threads, playing));
+}
+
+#[test]
+fn a_huge_content_length_reserves_at_most_64_mib() {
+    let dl = download(&serve(1 << 30, vec![(Duration::ZERO, vec![0; 16])]));
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    let b = dl.buf.lock().unwrap();
+    assert!(b.bytes.capacity() <= 64 << 20, "{}", b.bytes.capacity());
+}
