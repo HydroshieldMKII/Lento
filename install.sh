@@ -151,6 +151,14 @@ linux() {
   else
     exit 1
   fi
+
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
+  launcher=$data/applications/io.github.hydroshieldmkii.Lento.desktop
+
+  if grep -qs "^Exec=$HOME/.local/bin/lento" "$launcher"; then
+    rm -f "$launcher" "$data/icons/hicolor/512x512/apps/io.github.hydroshieldmkii.Lento.png"
+    echo "Removed the menu entry of the build from source, so the menu opens the Flatpak. $HOME/.local/bin/lento is still there."
+  fi
 }
 
 macos() {
