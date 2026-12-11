@@ -4,7 +4,9 @@ import {
   createPlaylist,
   deletePlaylist,
   loadPlaylists,
+  movePlaylistItem,
   removeFromPlaylist,
+  tracksOf,
   renamePlaylist,
   type Cfg,
   type Loaded,
@@ -19,7 +21,7 @@ import { playlistOf, type AppStore, type Snap } from './store';
 export function createEditor(app: AppStore, player: PlayerStore, client: QueryClient) {
   const invalidate = (r: Route) => client.invalidateQueries({ queryKey: libraryKey(r) });
 
-  const edit = async (what: string, run: (cfg: Cfg) => Promise<unknown>, done: string) => {
+  const edit = async (what: string, run: (cfg: Cfg) => Promise<unknown>, done: string, undo?: () => void) => {
     const { cfg, show } = app.getState();
 
     if (!cfg) return false;
@@ -27,7 +29,7 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
     try {
       await run(cfg);
       void invalidate({ view: 'playlists' });
-      show(done);
+      show(done, 3500, undo);
 
       return true;
     } catch (error) {
@@ -40,19 +42,33 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
   return {
     cancel: () => app.setState({ ask: null }),
 
-    askAdd: async (tracks: Track[]) => {
-      const asked = { kind: 'add' as const, tracks, lists: null };
+    askAdd: async (source: Track[] | Promise<Track[]>, failure = '') => {
+      const asked = { kind: 'add' as const, tracks: Array.isArray(source) ? source : [], lists: null };
 
       app.setState({ ask: asked });
       const cfg = app.getState().cfg;
 
       const lists = cfg
-        ? await loadPlaylists(cfg)
-            .then((result) => (result.items as Playlist[]).filter((playlist) => !playlist.smart))
-            .catch((): Playlist[] => [])
-        : [];
+        ? loadPlaylists(cfg).then(
+            (result) => (result.items as Playlist[]).filter((playlist) => !playlist.smart),
+            () => null,
+          )
+        : Promise.resolve([]);
 
-      if (app.getState().ask === asked) app.setState({ ask: { ...asked, lists } });
+      let tracks: Track[];
+
+      try {
+        tracks = await source;
+      } catch {
+        if (app.getState().ask === asked) app.setState({ ask: null });
+        app.getState().show(failure, 8000);
+
+        return;
+      }
+
+      const found = await lists;
+
+      if (app.getState().ask === asked) app.setState({ ask: { ...asked, tracks, lists: found ?? [], failed: found == null } });
     },
 
     addTo: async (playlist: Playlist | null, tracks: Track[], typed: string) => {
@@ -69,7 +85,32 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
     },
 
     removeTrack: async (playlist: Playlist, track: Track) => {
-      if (await edit('remove the track', (cfg) => removeFromPlaylist(cfg, playlist, track), `Removed from ${playlist.title}`)) void invalidate({ playlist });
+      const loaded = client.getQueryData<Loaded>(libraryKey({ playlist }));
+      const items = loaded?.kind === 'tracks' ? loaded.items : [];
+      const at = items.findIndex((t) => t.playlistItemID === track.playlistItemID);
+      const after = at > 0 ? items[at - 1]?.playlistItemID : undefined;
+
+      const putBack = async (cfg: Cfg) => {
+        await addToPlaylist(cfg, playlist, [track]);
+        const added = (await tracksOf(cfg, { playlist })).reverse().find((t) => t.ratingKey === track.ratingKey);
+
+        if (added?.playlistItemID != null) await movePlaylistItem(cfg, playlist, added.playlistItemID, after);
+      };
+
+      const undo = () =>
+        void edit('put the track back', putBack, `Put back in ${playlist.title}`).then((ok) => {
+          if (ok) void invalidate({ playlist });
+        });
+
+      const removed = await edit('remove the track', (cfg) => removeFromPlaylist(cfg, playlist, track), `Removed from ${playlist.title}`, undo);
+
+      if (!removed) return;
+
+      client.setQueryData<Loaded>(libraryKey({ playlist }), (d) =>
+        d?.kind === 'tracks' ? { ...d, items: d.items.filter((t) => t.playlistItemID !== track.playlistItemID) } : d,
+      );
+
+      void invalidate({ playlist });
     },
 
     rename: async (playlist: Playlist, typed: string) => {
@@ -79,6 +120,11 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
       if (!title || title === playlist.title) return;
       if (!(await edit('rename the playlist', (cfg) => renamePlaylist(cfg, playlist, title), `Renamed to ${title}`))) return;
       const renamed = { ...playlist, title };
+
+      client.setQueryData<Loaded>(libraryKey({ view: 'playlists' }), (d) =>
+        d?.kind === 'grid' ? { ...d, items: d.items.map((p) => (p.ratingKey === playlist.ratingKey ? { ...p, title } : p)) } : d,
+      );
+
       const { origin } = player.getState();
 
       if (origin?.ratingKey === playlist.ratingKey) player.setState({ origin: { ...origin, title } });
@@ -99,6 +145,11 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
     remove: async (playlist: Playlist) => {
       app.setState({ ask: null });
       if (!(await edit('delete the playlist', (cfg) => deletePlaylist(cfg, playlist), `Deleted ${playlist.title}`))) return;
+
+      client.setQueryData<Loaded>(libraryKey({ view: 'playlists' }), (d) =>
+        d?.kind === 'grid' ? { ...d, items: d.items.filter((p) => p.ratingKey !== playlist.ratingKey) } : d,
+      );
+
       if (player.getState().origin?.ratingKey === playlist.ratingKey) player.setState({ origin: null });
       const { trail, ahead, route, nav } = app.getState();
 

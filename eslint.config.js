@@ -5,7 +5,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-  { ignores: ['dist', 'coverage', 'node_modules', 'src-tauri', 'docs', 'flatpak'] },
+  { ignores: ['dist', 'coverage', 'node_modules', 'src-tauri', 'docs', 'flatpak', '.flatpak-builder', 'build-dir'] },
   js.configs.recommended,
   ...ts.configs.strictTypeChecked,
   ...ts.configs.stylisticTypeChecked,
@@ -19,6 +19,7 @@ export default ts.config(
   {
     plugins: { '@stylistic': stylistic },
     rules: {
+      '@typescript-eslint/no-deprecated': ['error', { allow: [{ from: 'lib', name: 'execCommand' }] }],
       '@stylistic/padding-line-between-statements': [
         'error',
         { blankLine: 'always', prev: '*', next: 'return' },

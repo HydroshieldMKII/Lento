@@ -4,7 +4,7 @@ import type { Loaded, Route } from '../api';
 import { libraryKey, libraryQuery, viewOf } from './library';
 import { useApp, useAppStore } from './provider';
 import { AnchorContext, anchorOf, scrollToAnchor } from './scroll';
-import { titleOf } from './store';
+import { titleOf, type Root, type Snap } from './store';
 
 export function useLibrary() {
   const route = useApp((s) => s.route);
@@ -22,7 +22,7 @@ export function useNavigation(mainRef: RefObject<HTMLElement | null>, headingRef
   const navKind = useApp((s) => s.navKind);
   const searchRef = useRef<HTMLInputElement>(null);
   const anchorRef = useContext(AnchorContext);
-  const restoreAnchor = useRef(0);
+  const restoreAnchor = useRef<Pick<Snap, 'anchor' | 'px'> | null>(null);
   const focusFor = useRef<number | null>(null);
 
   const navigation = useMemo(() => {
@@ -33,10 +33,14 @@ export function useNavigation(mainRef: RefObject<HTMLElement | null>, headingRef
     };
 
     const here = () => {
-      const { held, gridQuery, route } = app.getState();
-      const anchor = held ?? (mainRef.current ? anchorOf(mainRef.current, gridQuery, anchorRef?.current ?? null) : 0);
+      const { held, route } = app.getState();
+      const anchor = held ?? (mainRef.current ? anchorOf(mainRef.current, anchorRef?.current ?? null) : 0);
 
-      return { anchor, title: client.getQueryData<Loaded>(libraryKey(route))?.title ?? titleOf(route) };
+      return {
+        anchor,
+        px: held == null ? (mainRef.current?.scrollTop ?? 0) : 0,
+        title: client.getQueryData<Loaded>(libraryKey(route))?.title ?? titleOf(route),
+      };
     };
 
     return {
@@ -44,8 +48,9 @@ export function useNavigation(mainRef: RefObject<HTMLElement | null>, headingRef
       searchRef,
       focusTop,
       go: (route: Route) => app.getState().go(route, here()),
-      back: () => void (restoreAnchor.current = app.getState().back(here())?.anchor ?? 0),
-      forward: () => void (restoreAnchor.current = app.getState().forward(here())?.anchor ?? 0),
+      back: () => void (restoreAnchor.current = app.getState().back(here()) ?? null),
+      forward: () => void (restoreAnchor.current = app.getState().forward(here()) ?? null),
+      nav: (k: Root) => void (restoreAnchor.current = { anchor: app.getState().nav(k, here().anchor) }),
       openNow: () => app.getState().openNow(here().anchor),
     };
   }, [app, client, mainRef, headingRef, anchorRef]);
@@ -54,8 +59,12 @@ export function useNavigation(mainRef: RefObject<HTMLElement | null>, headingRef
     const main = mainRef.current;
 
     if (navKind === 'restore') {
-      if (main) scrollToAnchor(main, restoreAnchor.current, anchorRef?.current ?? null);
-      if (!app.getState().nowOpen) headingRef.current?.focus({ preventScroll: true });
+      const to = restoreAnchor.current;
+
+      if (main) scrollToAnchor(main, to?.anchor ?? 0, anchorRef?.current ?? null, to?.px);
+      const { nowOpen, route } = app.getState();
+
+      if (!nowOpen) ('search' in route ? searchRef.current : headingRef.current)?.focus({ preventScroll: true });
     } else if (navKind === 'page') navigation.focusTop();
     else if (main) main.scrollTop = 0;
     focusFor.current = navKind === 'open' ? navId : null;

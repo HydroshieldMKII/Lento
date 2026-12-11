@@ -31,3 +31,9 @@ export const playlistCard = (p: Playlist): Card => ({
 export const artistCard = (a: Artist): Card => ({ key: a.ratingKey, title: a.title, sub: '', thumb: a.thumb, round: true });
 export const albumCard = (a: Album, withArtist = true): Card => ({ key: a.ratingKey, title: a.title, sub: albumLine(a, withArtist), thumb: a.thumb });
 export const khz = (hz: number) => `${hz / 1000} kHz`;
+
+export const quality = (t: Track) => {
+  const m = t.Media?.[0];
+
+  return [m?.audioCodec?.toUpperCase(), m?.bitrate && `${m.bitrate} kbps`].filter(Boolean).join(' · ');
+};

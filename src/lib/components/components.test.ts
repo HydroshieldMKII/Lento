@@ -10,11 +10,18 @@ import { createQueryClient } from '../app/library';
 import { SharedContext, type Shared } from '../app/context';
 import { AnchorContext, type Anchor } from '../app/scroll';
 import Menu from './layout/Menu';
+import PlaylistDialogs from './dialogs/PlaylistDialogs';
 import Sidebar from './layout/Sidebar';
 import CardGrid from './library/CardGrid';
 import TrackList from './library/TrackList';
+import SearchView from './library/SearchView';
 import Lyrics from './player/Lyrics';
 import AudioInfo from './settings/AudioInfo';
+import baseCss from '../../styles/base.css?raw';
+import playerCss from '../../styles/player.css?raw';
+import nowPlayingCss from '../../styles/now-playing.css?raw';
+import overlaysCss from '../../styles/overlays.css?raw';
+import responsiveCss from '../../styles/responsive.css?raw';
 
 const cfg = { url: 'http://plex', token: 't' };
 const shared: Shared = { served: null, cfg };
@@ -30,7 +37,93 @@ const jumpTo = (root: HTMLElement) =>
 
 beforeEach(() => serve());
 
+describe('Add to playlist', () => {
+  it('is one Tab stop with the arrows, Home and End moving between playlists', () => {
+    const lists = ['A', 'B', 'C'].map((title) => ({ ratingKey: title, title }));
+
+    render(createElement(PlaylistDialogs, { ask: { kind: 'add', tracks: [], lists }, onclose() {}, onadd() {}, onrename() {}, ondelete() {} } as never));
+
+    const items = ['A', 'B', 'C'].map((name) => screen.getByRole('button', { name }));
+
+    expect(items.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+    items[0]!.focus();
+    fireEvent.keyDown(items[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1]!, { key: 'End' });
+    expect(document.activeElement).toBe(items[2]);
+    fireEvent.keyDown(items[2]!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1]!, { key: 'Home' });
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0]!, { key: 'End' });
+    expect(items.map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
+  });
+});
+
 describe('Menu', () => {
+  it('gives focus back to the control that opened it when it closes from inside', () => {
+    const opener = document.createElement('button');
+
+    document.body.append(opener);
+    opener.focus();
+    const view = render(createElement(Menu, { x: 0, y: 0, items: [{ label: 'One', run() {} }], onclose() {} }));
+
+    expect(document.activeElement?.textContent).toBe('One');
+    view.unmount();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('opens above its ⋯ button when there is no room below', () => {
+    const opener = document.createElement('button');
+
+    opener.setAttribute('aria-haspopup', 'menu');
+    opener.setAttribute('aria-expanded', 'true');
+    document.body.append(opener);
+    vi.spyOn(opener, 'getBoundingClientRect').mockReturnValue({ top: 700, bottom: 728, left: 10, right: 38, width: 28, height: 28 } as DOMRect);
+    const size = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 200, height: 150 } as DOMRect);
+
+    render(createElement(Menu, { x: 10, y: 732, items: [{ label: 'One', run() {} }], onclose() {} }));
+    expect(screen.getByRole('menu').style.top).toBe('546px');
+    size.mockRestore();
+    opener.remove();
+  });
+
+  it('jumps with Home, End and a typed letter, separates groups, and closes when the window resizes', () => {
+    const run = vi.fn();
+    const onclose = vi.fn();
+
+    render(
+      createElement(Menu, {
+        x: 10,
+        y: 10,
+        items: [
+          { label: 'Play next', run },
+          { label: 'Go to artist', run, group: 1 },
+          { label: 'Go to album', run, group: 1 },
+          { label: 'Remove', run, danger: true, group: 2 },
+        ],
+        onclose,
+      }),
+    );
+
+    const [play, artist, album, remove] = screen.getAllByRole('menuitem') as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+
+    expect(document.querySelectorAll('.menu-sep')).toHaveLength(2);
+    fireEvent.keyDown(play, { key: 'End' });
+    expect(document.activeElement).toBe(remove);
+    fireEvent.keyDown(remove, { key: 'Home' });
+    expect(document.activeElement).toBe(play);
+    fireEvent.keyDown(play, { key: 'g' });
+    expect(document.activeElement).toBe(artist);
+    fireEvent.keyDown(artist, { key: 'g' });
+    expect(document.activeElement).toBe(album);
+    fireEvent.pointerMove(remove);
+    expect(document.activeElement).toBe(remove);
+    fireEvent(window, new Event('resize'));
+    expect(onclose).toHaveBeenCalled();
+  });
+
   it('moves with the arrow keys, wraps, and closes on Escape, Tab or a click outside', async () => {
     const run = vi.fn();
     const onclose = vi.fn();
@@ -127,6 +220,141 @@ describe('TrackList', () => {
     expect(first.isConnected).toBe(true);
   });
 
+  it('shows the quality label only when the setting is on', () => {
+    const tracks = [track('1', { Media: [{ audioCodec: 'flac', bitrate: 1411 }] })];
+    const list = () => withShared(createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {} }));
+
+    const off = list();
+
+    expect(document.querySelector('.q')).toBeNull();
+    off.unmount();
+    localStorage.setItem('quality', '1');
+    onTestFinished(() => localStorage.removeItem('quality'));
+    list();
+    expect(document.querySelector('.q')?.textContent).toBe('FLAC · 1411 kbps');
+  });
+
+  it('holds off following the playing track for a while after the user scrolls the list', () => {
+    const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+
+    const ui = (currentKey: string) =>
+      createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey, currentIndex: null, onplay: () => {}, follow: true }));
+
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+
+    onTestFinished(() => now.mockRestore());
+    const view = render(ui('3'));
+    const list = screen.getByRole('list');
+    const scrolled = vi.spyOn(list, 'scrollTo');
+
+    fireEvent.wheel(list);
+    view.rerender(ui('200'));
+    expect(scrolled).not.toHaveBeenCalled();
+    now.mockReturnValue(1_005_000);
+    view.rerender(ui('300'));
+    expect(scrolled).toHaveBeenCalled();
+  });
+
+  it('hides the date column only where the list has no column headers', () => {
+    const tracks = [track('1')];
+    const view = render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {} })));
+
+    expect(screen.getByRole('list').classList.contains('no-added')).toBe(true);
+
+    view.rerender(
+      createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, onsort: () => {} })),
+    );
+
+    expect(screen.getByRole('list').classList.contains('no-added')).toBe(false);
+  });
+
+  it('opens a row menu below its ⋯ button rather than under the cursor', () => {
+    const onmenu = vi.fn();
+
+    render(createElement(AppProvider, null, createElement(TrackList, { tracks: [track('1')], currentKey: null, currentIndex: null, onplay() {}, onmenu })));
+    const more = screen.getByRole('button', { name: /More options/ });
+
+    vi.spyOn(more, 'getBoundingClientRect').mockReturnValue({ left: 300, bottom: 120 } as DOMRect);
+    fireEvent.click(more, { clientX: 310, clientY: 110 });
+    expect(onmenu).toHaveBeenCalledWith(0, 300, 124, 'main:0');
+  });
+
+  it('keeps the rows in view still when new tracks arrive at the top of a scrolled list', () => {
+    const old = [track('1'), track('2'), track('3')];
+
+    const ui = (tracks: typeof old) =>
+      createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay() {}, anchored: true }));
+
+    const view = render(ui(old));
+
+    document.documentElement.scrollTop = 100;
+    view.rerender(ui([track('8'), track('9'), ...old]));
+    expect(document.documentElement.scrollTop).toBe(100 + 2 * 52);
+    const sorted = [...old, track('8'), track('9')];
+
+    view.rerender(
+      createElement(
+        AppProvider,
+        null,
+        createElement(TrackList, { tracks: sorted, currentKey: null, currentIndex: null, onplay() {}, anchored: true, sort: { key: 'title', desc: false } }),
+      ),
+    );
+
+    expect(document.documentElement.scrollTop).toBe(100 + 2 * 52);
+    document.documentElement.scrollTop = 0;
+  });
+
+  it('scrolls a row reached by keyboard in the queue clear of its faded bottom edge', async () => {
+    const tracks = Array.from({ length: 100 }, (_, i) => track(String(i)));
+
+    render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, scope: 'queue' })));
+    const root = document.documentElement;
+
+    Object.defineProperty(root, 'scrollHeight', { value: 100 * 52, configurable: true });
+    onTestFinished(() => void Reflect.deleteProperty(root, 'scrollHeight'));
+    const scrolled = vi.spyOn(root, 'scrollTo');
+
+    screen.getAllByRole('listitem')[14]!.querySelector<HTMLElement>('.row')!.focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    await new Promise(requestAnimationFrame);
+    expect(scrolled.mock.calls.at(-1)?.[0]).toMatchObject({ top: 16 * 52 + 48 - 800 });
+  });
+
+  it('keeps Tab into a scrolled list on the first row in view, not an overscan row above it', () => {
+    const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
+
+    render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {} })));
+    const root = document.documentElement;
+
+    act(() => jumpTo(root)({ top: 5200 }));
+    onTestFinished(() => void (root.scrollTop = 0));
+    const stop = screen.getAllByRole('listitem').find((li) => li.querySelector('.row')?.getAttribute('tabindex') === '0');
+
+    expect(stop?.getAttribute('aria-posinset')).toBe('102');
+  });
+
+  it('moves focus between rows with the arrow keys, Home and End', async () => {
+    const tracks = Array.from({ length: 5 }, (_, i) => track(String(i)));
+
+    render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {} })));
+    const rows = () => screen.getAllByRole('listitem').map((li) => li.querySelector<HTMLElement>('.row')!);
+
+    const press = async (key: string) => {
+      fireEvent.keyDown(document.activeElement!, { key });
+      await new Promise(requestAnimationFrame);
+    };
+
+    rows()[0]!.focus();
+    await press('ArrowDown');
+    expect(document.activeElement).toBe(rows()[1]);
+    await press('End');
+    expect(document.activeElement).toBe(rows()[4]);
+    await press('ArrowDown');
+    expect(document.activeElement).toBe(rows()[4]);
+    await press('Home');
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
   it('does not follow the playing track while a row is being dragged', () => {
     const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
 
@@ -141,8 +369,35 @@ describe('TrackList', () => {
     fireEvent.pointerDown(row, { button: 0, clientY: 100 });
     fireEvent.pointerMove(row, { buttons: 1, clientY: 130 });
     expect(list.classList.contains('reordering')).toBe(true);
+    expect(list.style.getPropertyValue('--drag-y')).toBe('30px');
     view.rerender(ui('200'));
     expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('keeps scrolling while a dragged row is held at the edge of the list', async () => {
+    const tracks = Array.from({ length: 50 }, (_, i) => track(String(i)));
+
+    render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, onmove: () => {} })));
+
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: 0, bottom: 200, height: 200, left: 0, right: 400, width: 400 } as DOMRect);
+
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+    const row = screen.getAllByRole('listitem')[1]!.querySelector('.row')!;
+
+    fireEvent.pointerDown(row, { button: 0, clientY: 100 });
+    fireEvent.pointerMove(row, { buttons: 1, clientY: 190 });
+    const asked = frames.mock.calls.length;
+
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    expect(frames.mock.calls.length).toBeGreaterThan(asked + 2);
+    fireEvent.pointerUp(row);
+    expect(document.documentElement.scrollTop).toBeGreaterThan(24);
+    document.documentElement.scrollTop = 0;
+    rect.mockRestore();
+    frames.mockRestore();
   });
 
   it('registers its anchor only when it is the main list', async () => {
@@ -204,7 +459,59 @@ describe('TrackList restore', () => {
   });
 });
 
+describe('SearchView', () => {
+  it('keeps saying there are no results, dimmed, while the next query is on its way', async () => {
+    vi.mocked(invoke).mockResolvedValue({ MediaContainer: { Hub: [] } });
+    const props = { onopen() {}, onplay() {}, onplaycard() {}, onmenu() {}, onartist() {}, onalbum() {}, currentKey: null };
+    const client = createQueryClient();
+
+    const ui = (query: string) =>
+      createElement(
+        AppProvider,
+        null,
+        createElement(QueryClientProvider, { client }, createElement(SharedContext, { value: shared }, createElement(SearchView, { ...props, query }))),
+      );
+
+    const view = render(ui('zz'));
+
+    await screen.findByText('No results for “zz”', {}, { timeout: 2000 });
+    view.rerender(ui('zzz'));
+    expect(screen.getByText('No results for “zz”').closest('.results')?.classList.contains('stale')).toBe(true);
+    await screen.findByText('No results for “zzz”', {}, { timeout: 2000 });
+  });
+});
+
 describe('Lyrics', () => {
+  it('fades in the no-lyrics note fresh rather than swapping the loading text in place', async () => {
+    const t = track('1', { Media: [] });
+
+    let reply: (v: unknown) => void = () => {};
+
+    vi.mocked(invoke).mockImplementation(() => new Promise((done) => (reply = done)));
+    withShared(createElement(Lyrics, { track: t, position: 0, onseek: () => {} }));
+    const loading = await screen.findByText('Loading lyrics…');
+    const region = screen.getByRole('status');
+
+    reply({ MediaContainer: { Metadata: [t] } });
+    const none = await screen.findByText('No lyrics for this track');
+
+    expect(none).not.toBe(loading);
+    expect(loading.isConnected).toBe(false);
+    expect(screen.getByRole('status')).toBe(region);
+  });
+
+  it('lets the keyboard reach and scroll untimed lyrics, which have no line buttons', async () => {
+    const t = track('1');
+
+    vi.mocked(invoke).mockImplementation(async (_c, a) =>
+      (a as { url: string }).url.endsWith('/metadata/1') ? { MediaContainer: { Metadata: [t] } } : 'plain words\nmore words',
+    );
+
+    withShared(createElement(Lyrics, { track: t, position: 0, onseek: () => {} }));
+    await screen.findByText('plain words');
+    expect(screen.getByRole('list', { name: 'Lyrics' }).tabIndex).toBe(0);
+  });
+
   it('shows untimed lyrics, a missing state, and retries a failure', async () => {
     const t = track('1');
 
@@ -249,6 +556,33 @@ describe('Lyrics', () => {
     view.rerender(ui(15));
     expect(fill()).toEqual([1, 1, 1, 1, 0.375, 0]);
     expect([...document.querySelectorAll('.dots')].map((d) => d.classList.contains('gone'))).toEqual([true, false]);
+  });
+
+  it('keeps the blur when a line is pressed to seek or Tab leaves the lyrics, but not when the list itself is grabbed', async () => {
+    const t = track('1');
+
+    vi.mocked(invoke).mockImplementation(async (_c, a) =>
+      (a as { url: string }).url.endsWith('/metadata/1') ? { MediaContainer: { Metadata: [t] } } : '[00:01.00]one\n[00:05.00]two',
+    );
+
+    withShared(createElement(Lyrics, { track: t, position: 0, onseek: () => {} }));
+    const line = await screen.findByRole('button', { name: 'two' });
+    const list = screen.getByRole('list', { name: 'Lyrics' });
+
+    fireEvent.pointerDown(line);
+    fireEvent.keyDown(line, { key: ' ' });
+    fireEvent.keyDown(line, { key: 'ArrowRight' });
+    fireEvent.keyDown(line, { key: 'Tab' });
+    fireEvent.keyDown(line, { key: 'Tab', shiftKey: true });
+    expect(list.classList.contains('browsing')).toBe(false);
+    fireEvent.pointerDown(list);
+    expect(list.classList.contains('browsing')).toBe(true);
+    const lines = screen.getAllByRole('button').filter((b) => b.closest('ol'));
+
+    expect(lines.filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    lines[0]!.focus();
+    fireEvent.keyDown(lines[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(lines[1]);
   });
 
   it('returns to the current line when the browse hold ends', async () => {
@@ -351,7 +685,7 @@ describe('AudioInfo', () => {
 });
 
 describe('CardGrid', () => {
-  it('registers its anchor as a card index and restores to it', async () => {
+  it('registers its anchor as a card index, restores to it, and keeps Tab on the first card in view', async () => {
     const slot: { current: Anchor | null } = { current: null };
     const root = document.documentElement;
 
@@ -376,11 +710,42 @@ describe('CardGrid', () => {
     slot.current!.scrollTo(150);
     await waitFor(() => expect(root.scrollTop).toBeGreaterThan(0));
     expect(slot.current!.anchor()).toBe(150);
-    expect(screen.getByRole('button', { name: 'Card 150' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Card 150' }).tabIndex).toBe(0);
     view.unmount();
     expect(slot.current).toBeNull();
     Reflect.deleteProperty(root, 'scrollTo');
     Reflect.deleteProperty(root, 'scrollHeight');
+  });
+
+  it('shows Play as busy until the card has started playing', async () => {
+    let done = () => {};
+
+    const started = new Promise<void>((r) => (done = r));
+    const card = (n: number) => ({ key: String(n), title: `Card ${n}`, sub: '', thumb: '' });
+
+    withShared(createElement(CardGrid<number>, { items: [1], card, noun: 'albums', onopen() {}, onplay: () => started }));
+    const play = screen.getByRole('button', { name: 'Play Card 1' });
+
+    fireEvent.click(play);
+    expect(play.getAttribute('aria-busy')).toBe('true');
+    await act(async () => done());
+    expect(play.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('moves between cards with the arrow keys from a single Tab stop', async () => {
+    const card = (n: number) => ({ key: String(n), title: `Card ${n}`, sub: '', thumb: '' });
+
+    withShared(createElement(CardGrid<number>, { items: [1, 2, 3], card, noun: 'albums', onopen() {}, onplay() {} }));
+    const cards = () => screen.getAllByRole('button').filter((b) => b.classList.contains('card'));
+
+    await waitFor(() => expect(cards().length).toBe(3));
+    expect(cards().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    cards()[0]!.focus();
+    const handled = !fireEvent.keyDown(cards()[0]!, { key: 'ArrowRight' });
+
+    await new Promise(requestAnimationFrame);
+    expect(handled).toBe(true);
+    expect(document.activeElement).toBe(cards()[1]);
   });
 
   it('keeps the matching cards when filtered and says so when none match', () => {
@@ -390,7 +755,7 @@ describe('CardGrid', () => {
 
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     view.rerender(createElement(AppProvider, null, createElement(CardGrid<number>, { ...props, query: 'zzz' })));
-    expect(screen.getByRole('status').textContent).toBe('No albums match “zzz”');
+    expect(screen.getByRole('status').textContent).toBe('No albums match “zzz”Try a shorter or different filter.');
   });
 
   it.each([
@@ -413,5 +778,116 @@ describe('CardGrid', () => {
     } finally {
       Object.defineProperty(window, 'devicePixelRatio', { value: before, configurable: true });
     }
+  });
+});
+
+const block = (css: string, selector: string) => css.split(`\n${selector} {\n`)[1]?.split('\n}')[0] ?? '';
+
+describe('lyric blur', () => {
+  it('blurs other lines with a text shadow, which a moving line cannot clip, rather than a filter', () => {
+    const line = block(nowPlayingCss, '.lyrics.timed li');
+
+    expect(line).toContain('color: transparent;');
+    expect(line).toContain('text-shadow: 0 0 calc(var(--d) * 1.4px) var(--text);');
+    expect(line).not.toContain('filter');
+    expect(block(nowPlayingCss, '.lyrics li button')).toContain('text-shadow: inherit;');
+
+    for (const sharp of [".lyrics.timed li[aria-current='true']", '.lyrics.timed.browsing li']) {
+      expect(block(nowPlayingCss, sharp)).toContain('color: inherit;');
+      expect(block(nowPlayingCss, sharp)).toContain('text-shadow: none;');
+    }
+
+    expect(nowPlayingCss.split('@media (prefers-reduced-motion: reduce) {\n  .lyrics.timed li {\n')[1]?.split('}')[0]).toContain('text-shadow: none;');
+  });
+});
+
+describe('cursor', () => {
+  it.each([
+    ['button', baseCss, 'pointer'],
+    ['button:disabled', baseCss, 'default'],
+    ["input[type='range']", playerCss, 'pointer'],
+    ["input[type='range']:disabled", playerCss, 'default'],
+    ['.sort-by', playerCss, 'pointer'],
+    ['.settings .check', playerCss, 'pointer'],
+    ['.settings .check input', playerCss, 'pointer'],
+    ['.filter::-webkit-search-cancel-button', playerCss, 'pointer'],
+  ])('shows the %s with the right cursor', (selector, css, cursor) => {
+    expect(block(css, selector)).toContain(`cursor: ${cursor};`);
+  });
+});
+
+describe('feedback styles', () => {
+  it('keeps the repeat-one badge clear over the Now Playing art on hover and press', () => {
+    for (const state of ['hover', 'active']) {
+      expect(block(playerCss, `.mode:${state}:not(:disabled) .one`)).toBe('');
+      expect(block(playerCss, `body:not(.np-open) .mode:${state}:not(:disabled) .one`)).toContain('var(--surface)');
+    }
+  });
+
+  it('fades in the no-match message of a filtered grid each time it appears', () => {
+    expect(block(playerCss, '.grid-empty > .state')).toContain('animation: fade var(--medium) var(--ease);');
+  });
+
+  it('leaves room for the focus ring of the player bar artist and album links', () => {
+    expect(block(responsiveCss, 'footer .now .a.links')).toContain('overflow: visible;');
+  });
+
+  it('shows the focus ring of untimed lyrics, which their fade mask would hide', () => {
+    const ring = block(nowPlayingCss, 'body.keys .lyrics:not(.timed):focus-visible');
+
+    expect(ring).toContain('outline-offset: -2px;');
+    expect(ring).toContain('mask-image: none;');
+  });
+
+  it('keeps the Now Playing shadow on the layers that scale when pressed', () => {
+    expect(block(nowPlayingCss, '.np-cover')).not.toContain('box-shadow');
+    expect(block(nowPlayingCss, '.np-cover > :is(.art, .pulse)')).toContain('box-shadow: var(--shadow);');
+  });
+
+  it('waits before showing that playlists are loading in the add dialog', () => {
+    expect(block(overlaysCss, '.dialog-list.loading .dialog-note')).toContain('animation: fade var(--medium) 0.4s backwards;');
+  });
+
+  it('keeps the Sign in with Plex button one width while its label changes', () => {
+    expect(block(responsiveCss, '.signin > .btn')).toContain('min-width: 140px;');
+  });
+
+  it('pads the queue lists as deep as their bottom fade, so the last row reads clearly', () => {
+    expect(block(nowPlayingCss, '.np-queue .tracks')).toContain('padding-bottom: 48px;');
+    expect(block(nowPlayingCss, '.queue-panel .tracks')).toContain('padding-bottom: 32px;');
+  });
+
+  it('shows a keyboard-focused lyric line sharp and lifted, like browse mode', () => {
+    const line = block(nowPlayingCss, "body.keys .lyrics.timed li:not([aria-current='true']):has(> button:focus-visible)");
+
+    expect(line).toContain('opacity: 0.65;');
+    expect(line).toContain('color: inherit;');
+    expect(line).toContain('text-shadow: none;');
+  });
+
+  it('lifts a hovered lyric line so its hover background shows', () => {
+    expect(block(nowPlayingCss, ".lyrics.timed li:not([aria-current='true']):has(> button:hover)")).toContain('opacity: 0.65;');
+  });
+
+  it('rings the toast Undo in the toast text colour, which contrasts in both themes', () => {
+    expect(block(overlaysCss, '.notice .btn:focus-visible')).toContain('outline-color: var(--bg);');
+  });
+
+  it('gives the lyrics Retry link the soft underline that firms on hover', () => {
+    expect(responsiveCss).toContain(
+      '.byline .link,\n.lyrics-note .link {\n  text-decoration: underline;\n  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);',
+    );
+
+    expect(responsiveCss).toContain('.byline .link:hover,\n.lyrics-note .link:hover {\n  text-decoration-color: currentColor;');
+  });
+
+  it('spaces the visual preview from the settings rows around it', () => {
+    expect(block(playerCss, '.visual-preview')).toContain('margin-block: 8px;');
+  });
+
+  it('gives the Now Playing cover hover and press feedback in both modes, pressing in place', () => {
+    expect(block(nowPlayingCss, '.np-cover:hover:not(:active) > :is(.art, .pulse)')).toContain('filter: brightness(1.08);');
+    expect(block(nowPlayingCss, '.np-cover:active > :is(.art, .pulse)')).toContain('scale: 0.985;');
+    expect(block(nowPlayingCss, '.np-cover:active')).toBe('');
   });
 });

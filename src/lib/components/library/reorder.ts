@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import { scrollerOf } from './virtual';
 
 type Drag = { from: number; to: number };
-type Armed = { i: number; y: number; top: number; scroller: HTMLElement };
+type Armed = { i: number; y: number; top: number; scroller: HTMLElement; at: number; box: HTMLElement | null; frame: number; stamp: number };
+
+const disarm = (armed: { current: Armed | null }) => {
+  if (armed.current) cancelAnimationFrame(armed.current.frame);
+  armed.current = null;
+};
 
 const indexOf = (target: EventTarget) => Number((target as Element).closest('li')?.getAttribute('aria-posinset')) - 1;
 
@@ -18,7 +23,7 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
     const abort = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();
-      armed.current = null;
+      disarm(armed);
       setDrag(null);
     };
 
@@ -27,22 +32,52 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
     return () => window.removeEventListener('keydown', abort, true);
   }, [active]);
 
+  const place = (a: Armed) => {
+    const dy = a.at - a.y + a.scroller.scrollTop - a.top;
+    const to = Math.min(n - 1, Math.max(0, a.i + Math.round(dy / rowHeight)));
+
+    a.box?.style.setProperty('--drag-y', `${dy}px`);
+    setDrag((d) => (d?.from === a.i && d.to === to ? d : { from: a.i, to }));
+  };
+
+  const edgeScroll = (a: Armed, elapsed: number) => {
+    const edge = a.scroller.getBoundingClientRect();
+    const head = a.box?.previousElementSibling?.classList.contains('thead') ? a.box.previousElementSibling.getBoundingClientRect().bottom : edge.top;
+    const top = Math.max(edge.top, head);
+    const depth = !edge.height ? 0 : a.at < top + 40 ? a.at - top - 40 : a.at > edge.bottom - 40 ? a.at - edge.bottom + 40 : 0;
+
+    a.frame = 0;
+    if (!depth || armed.current !== a) return;
+    const before = a.scroller.scrollTop;
+
+    a.scroller.scrollTop += Math.sign(depth) * Math.min(1, Math.abs(depth) / 40) * 0.72 * Math.min(32, elapsed);
+    if (a.scroller.scrollTop === before) return;
+    place(a);
+
+    a.frame = requestAnimationFrame((t) => {
+      const dt = a.stamp ? t - a.stamp : 16;
+
+      a.stamp = t;
+      edgeScroll(a, dt);
+    });
+  };
+
   const list = {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       const target = e.target as Element;
 
       swallow.current = false;
-      armed.current = null;
+      disarm(armed);
       if (e.button !== 0 || !onmove || !target.closest('.row') || target.closest('.more')) return;
       const scroller = scrollerOf(e.currentTarget);
 
-      armed.current = { i: indexOf(target), y: e.clientY, top: scroller.scrollTop, scroller };
+      armed.current = { i: indexOf(target), y: e.clientY, top: scroller.scrollTop, scroller, at: e.clientY, box: null, frame: 0, stamp: 0 };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const a = armed.current;
 
       if ((e.buttons & 1) === 0) {
-        armed.current = null;
+        disarm(armed);
         if (active) setDrag(null);
 
         return;
@@ -50,20 +85,24 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
 
       if (!a || Math.abs(e.clientY - a.y) <= 6) return;
       if (!active) (e.currentTarget as Partial<HTMLElement>).setPointerCapture?.(e.pointerId);
-      const moved = (e.clientY - a.y + a.scroller.scrollTop - a.top) / rowHeight;
-      const to = Math.min(n - 1, Math.max(0, a.i + Math.round(moved)));
+      a.at = e.clientY;
+      a.box = e.currentTarget;
+      place(a);
 
-      setDrag((d) => (d?.from === a.i && d.to === to ? d : { from: a.i, to }));
+      if (!a.frame) {
+        a.stamp = 0;
+        edgeScroll(a, 16);
+      }
     },
     onPointerUp: () => {
-      armed.current = null;
+      disarm(armed);
       if (!drag) return;
       if (drag.from !== drag.to) onmove?.(drag.from, drag.to);
       swallow.current = true;
       setDrag(null);
     },
     onPointerCancel: () => {
-      armed.current = null;
+      disarm(armed);
       setDrag(null);
     },
     onClickCapture: (e: MouseEvent) => {

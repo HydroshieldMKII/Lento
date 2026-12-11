@@ -38,3 +38,38 @@ describe('opening an album from a card', () => {
     await screen.findByRole('button', { name: 'Retry' });
   });
 });
+
+describe('opening an album or artist from elsewhere', () => {
+  it('shows the album cover and artist at once from a track row link', async () => {
+    await start();
+    fireEvent.click(row('Mix'));
+    await screen.findByText('Song 1');
+    state.hold = { path: /\/library\/metadata\/al1/, until: new Promise<void>(() => {}) };
+    fireEvent.click(document.querySelector('.tracks .album.go')!);
+    expect(screen.getByRole('heading', { name: 'Record' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Band' })).toBeTruthy();
+    expect(document.querySelector('.head-main img')).toBeTruthy();
+  });
+
+  it('shows the artist photo at once from the album page byline', async () => {
+    await start();
+    fireEvent.click(nav('Albums'));
+    await screen.findByText('Band · 2001');
+    fireEvent.click(row('Record'));
+    await screen.findByText('Song 1');
+    state.hold = { path: /\/library\/metadata\/ar1/, until: new Promise<void>(() => {}) };
+    fireEvent.click(screen.getByRole('button', { name: 'Band' }));
+    expect(screen.getByRole('heading', { name: 'Band' })).toBeTruthy();
+    expect([...document.querySelectorAll('.head-main img')].some((i) => i.getAttribute('src')?.includes('%252Fa%252F1'))).toBe(true);
+  });
+
+  it('shows the artist photo at once from the Artists grid', async () => {
+    await start();
+    fireEvent.click(nav('Artists'));
+    await screen.findByText('Band');
+    state.hold = { path: /\/library\/metadata\/ar1/, until: new Promise<void>(() => {}) };
+    fireEvent.click(row('Band'));
+    expect(screen.getByRole('heading', { name: 'Band' })).toBeTruthy();
+    expect(document.querySelector('.head-main img')).toBeTruthy();
+  });
+});

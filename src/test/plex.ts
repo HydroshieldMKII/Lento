@@ -24,7 +24,7 @@ export const playlists = [
   { ratingKey: 'p2', title: 'Smart', smart: true, leafCount: 0 },
 ];
 export const artists = [{ ratingKey: 'ar1', title: 'Band', thumb: '/a/1' }];
-export const albums = [{ ratingKey: 'al1', title: 'Record', parentTitle: 'Band', parentRatingKey: 'ar1', year: 2001, thumb: '/b/1' }];
+export const albums = [{ ratingKey: 'al1', title: 'Record', parentTitle: 'Band', parentRatingKey: 'ar1', parentThumb: '/a/1', year: 2001, thumb: '/b/1' }];
 
 export const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 export const state: { status: Status; fail: RegExp | null; hold: { path: RegExp; until: Promise<unknown> } | null } = {

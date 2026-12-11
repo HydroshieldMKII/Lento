@@ -1,14 +1,12 @@
+import { ms } from '../../ui';
 import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { coverSrc } from '../../api';
 import { useShared } from '../../app/context';
-import { reduced } from '../../ui';
 import Icon from './Icon';
 
 type Props = { path?: string | undefined; px: 104 | 328 | 480 | 640; id?: string; fade?: number };
 
-const still = reduced();
-
-function Art({ path, px, id, fade = 0 }: Props) {
+function Art({ path, px, id, fade = ms('--medium', 200) }: Props) {
   const { served } = useShared();
   const src = path && served ? coverSrc(served, path, px) : null;
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -18,7 +16,7 @@ function Art({ path, px, id, fade = 0 }: Props) {
   if (current !== src) {
     setCurrent(src);
     setBroken((b) => b.filter((x) => x === current));
-    setLeaving(fade && !still ? current : null);
+    setLeaving(fade ? current : null);
   }
 
   useEffect(() => {
@@ -44,7 +42,9 @@ function Art({ path, px, id, fade = 0 }: Props) {
           decoding="async"
           src={s}
           ref={(el) => {
-            if (fade && el?.complete && src === s) el.classList.add('shown');
+            if (!fade || !el?.complete || src !== s) return;
+            if (leaving) requestAnimationFrame(() => el.classList.add('shown'));
+            else el.classList.add('shown');
           }}
           className={fade > 0 ? (s === leaving && missing ? 'fading out' : 'fading') : undefined}
           style={style}

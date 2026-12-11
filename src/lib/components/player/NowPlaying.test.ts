@@ -189,11 +189,11 @@ describe('NowPlaying backdrop', () => {
       expect(fades(spy, container)).toHaveLength(0);
     });
 
-    it('does not fade under reduced motion', async () => {
+    it('still crossfades under reduced motion, since only opacity changes', async () => {
       flags.still = true;
       const { spy, container } = await change(track('1'), track('2', { parentThumb: '/other' }));
 
-      expect(fades(spy, container)).toHaveLength(0);
+      expect(fades(spy, container)).toHaveLength(1);
     });
   });
 });

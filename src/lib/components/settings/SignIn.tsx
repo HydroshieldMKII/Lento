@@ -12,6 +12,7 @@ type Props = { onsave: (c: Cfg) => Promise<string | null>; onstart: () => void }
 
 export default function SignIn({ onsave, onstart }: Props) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
+  const [starting, setStarting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(0);
 
@@ -70,9 +71,12 @@ export default function SignIn({ onsave, onstart }: Props) {
   }
 
   async function start() {
+    if (starting) return;
     stop();
     onstart();
     const run = live.current;
+
+    setStarting(true);
 
     try {
       const pin = await startSignIn();
@@ -82,6 +86,8 @@ export default function SignIn({ onsave, onstart }: Props) {
       poll(pin, run, now() + GIVE_UP);
     } catch (error) {
       if (run === live.current) setPhase({ at: 'error', text: `Sign-in failed: ${String(error)}` });
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -98,8 +104,8 @@ export default function SignIn({ onsave, onstart }: Props) {
             {phase.text}
           </p>
         )}
-        <button type="button" className="btn filled" onClick={() => void start()}>
-          Sign in with Plex
+        <button type="button" className="btn filled" aria-disabled={starting} aria-busy={starting} onClick={() => void start()}>
+          {starting ? 'Opening Plex…' : 'Sign in with Plex'}
         </button>
       </div>
     );

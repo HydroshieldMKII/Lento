@@ -18,6 +18,7 @@ import {
   playOrder,
   playable,
   plural,
+  quality,
   reorder,
   sortCards,
   sortTracks,
@@ -112,6 +113,15 @@ describe('plex helpers', () => {
 
     expect(playOrder(1, 0, true)).toEqual([0]);
     expect(playOrder(0, 0, true)).toEqual([]);
+  });
+});
+
+describe('quality', () => {
+  it('names the codec and bitrate the list carries, leaving out what is missing', () => {
+    expect(quality({ ratingKey: '1', Media: [{ audioCodec: 'flac', bitrate: 1411 }] })).toBe('FLAC · 1411 kbps');
+    expect(quality({ ratingKey: '2', Media: [{ audioCodec: 'mp3' }] })).toBe('MP3');
+    expect(quality({ ratingKey: '3', Media: [{ bitrate: 320 }] })).toBe('320 kbps');
+    expect(quality({ ratingKey: '4' })).toBe('');
   });
 });
 

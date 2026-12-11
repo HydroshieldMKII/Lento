@@ -1,9 +1,9 @@
 type Action = { label: string; kind: 'filled' | 'outline'; run: () => void };
-type Props = { line: string; detail?: string; actions?: Action[] };
+type Props = { line: string; detail?: string; actions?: Action[]; status?: boolean };
 
-export default function StateView({ line, detail, actions = [] }: Props) {
+export default function StateView({ line, detail, actions = [], status = false }: Props) {
   return (
-    <div className="state">
+    <div className="state" role={status ? 'status' : undefined}>
       <p className="line">{line}</p>
       {detail && <p className="detail">{detail}</p>}
       {actions.length > 0 && (

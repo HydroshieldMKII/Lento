@@ -1,7 +1,9 @@
 import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { albumCard, albumRoute, artistCard, artistRoute, search, type Track } from '../../api';
+import { albumCard, albumCardActions, artistCard, artistRoute, search, type Track } from '../../api';
 import { useShared } from '../../app/context';
+import Skeleton from '../layout/Skeleton';
+import StateView from '../layout/StateView';
 import CardGrid from './CardGrid';
 import TrackList from './TrackList';
 
@@ -10,7 +12,8 @@ type Props = {
   query: string;
   onopen: (r: Page) => void;
   onplay: (tracks: Track[], i: number) => void;
-  onplaycard: (r: Page) => void;
+  onplaycard: (r: Page) => unknown;
+  onalbummenu?: (r: { album: string; title?: string }, x: number, y: number, owner: string) => void;
   onmenu: (t: Track, x: number, y: number, owner: string) => void;
   onartist: (t: Track) => void;
   onalbum: (t: Track) => void;
@@ -29,7 +32,7 @@ const useDebounced = (value: string, ms: number) => {
   return settled;
 };
 
-export default function SearchView({ query, onopen, onplay, onplaycard, onmenu, onartist, onalbum, currentKey }: Props) {
+export default function SearchView({ query, onopen, onplay, onplaycard, onalbummenu, onmenu, onartist, onalbum, currentKey }: Props) {
   const { cfg } = useShared();
   const q = useDebounced(query.trim(), 250);
 
@@ -40,27 +43,49 @@ export default function SearchView({ query, onopen, onplay, onplaycard, onmenu, 
     placeholderData: keepPreviousData,
   });
 
-  const active = Boolean(query.trim() && cfg);
+  const typed = query.trim();
+  const active = Boolean(typed && cfg);
   const res = active ? (found.data ?? null) : null;
   const failed = active && found.isError;
   const none = res && !res.artists.length && !res.albums.length && !res.tracks.length;
   const tracks = res?.tracks ?? [];
+  const stale = Boolean(res) && (found.isPlaceholderData || res?.q !== typed);
+
+  if (!typed) return <StateView line="Search your library" detail="Artists, albums and tracks. Press / from anywhere." />;
+
+  if (failed) {
+    return (
+      <StateView
+        status
+        line="Search failed"
+        detail="Check the connection to your server."
+        actions={[{ label: 'Retry', kind: 'filled', run: () => void found.refetch() }]}
+      />
+    );
+  }
+
+  if (!res) return <Skeleton cards={false} />;
+
+  if (none) {
+    return (
+      <div className={stale ? 'results stale' : 'results'} aria-busy={stale}>
+        <StateView status line={`No results for “${res.q}”`} detail="Check the spelling or try fewer words." />
+      </div>
+    );
+  }
 
   return (
-    <>
-      <p className="grid-empty" role="status">
-        {failed ? 'Search failed. Try again.' : none ? `No results for “${res.q}”` : ''}
-      </p>
-      {res && res.artists.length > 0 && (
+    <div className={stale ? 'results stale' : 'results'} aria-busy={stale}>
+      {res.artists.length > 0 && (
         <>
           <h2 className="section-h">Artists</h2>
           <CardGrid items={res.artists} card={artistCard} noun="artists" onopen={(a) => onopen(artistRoute(a))} onplay={(a) => onplaycard(artistRoute(a))} />
         </>
       )}
-      {res && res.albums.length > 0 && (
+      {res.albums.length > 0 && (
         <>
           <h2 className="section-h">Albums</h2>
-          <CardGrid items={res.albums} card={albumCard} noun="albums" onopen={(a) => onopen(albumRoute(a))} onplay={(a) => onplaycard(albumRoute(a))} />
+          <CardGrid items={res.albums} card={albumCard} noun="albums" {...albumCardActions(onopen, onplaycard, onalbummenu)} />
         </>
       )}
       {tracks.length > 0 && (
@@ -81,6 +106,6 @@ export default function SearchView({ query, onopen, onplay, onplaycard, onmenu, 
           />
         </>
       )}
-    </>
+    </div>
   );
 }

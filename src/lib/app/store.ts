@@ -1,4 +1,5 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createStore } from 'zustand/vanilla';
 import { LABELS, routeKey, type Cfg, type Playlist, type Route, type Sort, type Track } from '../api';
 import { trackOf, type PlayerStore } from '../player/player';
@@ -7,9 +8,9 @@ import type { MenuItem } from '../ui';
 
 export type Root = keyof typeof LABELS;
 export type Page = 'library' | 'settings';
-export type Snap = { route: Route; title: string; sort: Sort; anchor: number; np: boolean };
-type Here = Pick<Snap, 'title' | 'anchor'>;
-export type Ask = { kind: 'add'; tracks: Track[]; lists: Playlist[] | null } | { kind: 'rename' | 'delete'; p: Playlist };
+export type Snap = { route: Route; title: string; sort: Sort; anchor: number; np: boolean; gridQuery?: string; px?: number };
+type Here = Pick<Snap, 'title' | 'anchor' | 'px'>;
+export type Ask = { kind: 'add'; tracks: Track[]; lists: Playlist[] | null; failed?: boolean } | { kind: 'rename' | 'delete'; p: Playlist };
 type MenuState = { x: number; y: number; items: MenuItem[]; owner: string };
 
 export type AppState = {
@@ -31,6 +32,8 @@ export type AppState = {
   played: Record<string, number>;
   theme: Theme;
   scale: number;
+  fmt: boolean;
+  quality: boolean;
   volume: number;
   muted: boolean;
   navId: number;
@@ -39,7 +42,7 @@ export type AppState = {
   go: (r: Route, here: Here) => void;
   back: (here: Here) => Snap | undefined;
   forward: (here: Here) => Snap | undefined;
-  nav: (k: Root) => void;
+  nav: (k: Root, anchor?: number) => number;
   showPage: (p: Page) => void;
   openNow: (anchor: number) => void;
   closeNow: () => void;
@@ -51,10 +54,14 @@ export type AppState = {
   search: (query: string) => void;
   filter: (query: string) => void;
   sortBy: (s: Sort) => void;
-  show: (text: string, ms?: number) => void;
+  show: (text: string, ms?: number, undo?: () => void) => void;
+  undo: (() => void) | null;
+  keepNotice: (on: boolean) => void;
   markPlayed: (key: string) => void;
   setTheme: (theme: Theme) => void;
   setScale: (scale: number) => void;
+  setFmt: (on: boolean) => void;
+  setQuality: (on: boolean) => void;
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -75,12 +82,27 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const scale = readPref('scale');
 
-  zoom(scale).catch(() => {});
+  void Promise.race([zoom(scale), new Promise((done) => setTimeout(done, 400))])
+    .catch(() => {})
+    .then(async () => getCurrentWindow().show())
+    .catch(() => {});
 
   return createStore<AppState>()((set, get) => {
-    const bump = (navKind: AppState['navKind']) => ({ navId: get().navId + 1, navKind });
+    const bump = (navKind: AppState['navKind']) => ({ navId: get().navId + 1, navKind, menu: null });
+    const remembered: Partial<Record<Root, number>> = {};
+    let heard = readPref('volume') || 100;
     const opened = (route: Route) => ({ page: 'library' as const, sort: null, gridQuery: '', route, ...bump('open') });
-    const snap = ({ title, anchor }: Here): Snap => ({ route: get().route, title, sort: get().sort, anchor, np: get().nowOpen });
+
+    const snap = ({ title, anchor, px }: Here): Snap => ({
+      route: get().route,
+      title,
+      sort: get().sort,
+      anchor,
+      px,
+      np: get().nowOpen,
+      gridQuery: get().gridQuery,
+    });
+
     const over = (to?: Snap) => to?.np === true && routeKey(to.route) === routeKey(get().route);
 
     const restored = (to: Snap) => {
@@ -93,9 +115,9 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
         held: np ? to.anchor : null,
         page: 'library' as const,
         sort: search ? null : to.sort,
-        gridQuery: '',
+        gridQuery: to.gridQuery ?? '',
         route: to.route,
-        ...bump(search ? 'open' : 'restore'),
+        ...bump('restore'),
       };
     };
 
@@ -115,9 +137,12 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       menu: null,
       ask: null,
       notice: '',
+      undo: null,
       played: readPref('played'),
       theme: readPref('theme'),
       scale,
+      fmt: readPref('format'),
+      quality: readPref('quality'),
       volume: readPref('volume'),
       muted: false,
       navId: 0,
@@ -128,7 +153,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       go: (r, here) => {
         const s = get();
         const settings = s.page === 'settings';
-        const from = snap(settings ? { ...here, anchor: -1 } : here);
+        const from = snap(settings ? { ...here, anchor: -1, px: 0 } : here);
         const closed = { nowOpen: false, held: null };
 
         if (routeKey(r) === routeKey(s.route)) {
@@ -175,7 +200,16 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
         return to;
       },
 
-      nav: (k) => set({ trail: [], ahead: [], root: k, ...opened(k === 'search' ? { search: '' } : { view: k }) }),
+      nav: (k, anchor = 0) => {
+        const s = get();
+
+        if (s.page === 'library' && 'view' in s.route && s.route.view === s.root) remembered[s.root] = anchor;
+        const back = k === s.root || k === 'search' ? 0 : (remembered[k] ?? 0);
+
+        set({ trail: [], ahead: [], root: k, ...opened(k === 'search' ? { search: '' } : { view: k }), ...(back > 0 && bump('restore')) });
+
+        return back;
+      },
       showPage: (page) => set({ page, ...bump('page') }),
       openNow: (anchor) => set({ held: anchor, nowOpen: true, nowRestored: false }),
       closeNow: () => set({ nowOpen: false, held: null }),
@@ -186,10 +220,15 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       filter: (gridQuery) => set({ gridQuery }),
       sortBy: (sort) => set({ sort }),
 
-      show: (notice, ms = 3500) => {
-        set({ notice });
+      keepNotice: (on) => {
         clearTimeout(timer);
-        timer = setTimeout(() => set({ notice: '' }), ms);
+        if (!on && get().notice) timer = setTimeout(() => set({ notice: '', undo: null }), 2000);
+      },
+
+      show: (notice, ms = 3500, undo) => {
+        set({ notice, undo: undo ?? null });
+        clearTimeout(timer);
+        timer = setTimeout(() => set({ notice: '', undo: null }), undo ? Math.max(ms, 6000) : ms);
       },
 
       markPlayed: (key) => {
@@ -202,11 +241,12 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       setVolume: (v) => {
         const volume = Math.min(100, Math.max(0, v));
 
+        if (volume > 0) heard = volume;
         writePref('volume', volume);
         set({ volume, muted: false });
       },
 
-      toggleMute: () => set({ muted: !get().muted }),
+      toggleMute: () => (get().volume === 0 ? get().setVolume(heard) : set({ muted: !get().muted })),
 
       setTheme: (theme) => {
         set({ theme });
@@ -217,6 +257,16 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
         set({ scale });
         writePref('scale', scale);
         zoom(scale).catch(() => {});
+      },
+
+      setFmt: (fmt) => {
+        set({ fmt });
+        writePref('format', fmt);
+      },
+
+      setQuality: (quality) => {
+        set({ quality });
+        writePref('quality', quality);
       },
     };
   });

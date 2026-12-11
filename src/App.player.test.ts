@@ -1,9 +1,9 @@
 import { listen } from '@tauri-apps/api/event';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createAppStore } from './lib/app/store';
 import { mount, player, row, start } from './test/app';
-import { sent, serve, state } from './test/plex';
+import { plexCalls, sent, serve, state } from './test/plex';
 
 beforeEach(() => serve());
 
@@ -12,8 +12,8 @@ const bar = () => within(screen.getByRole('contentinfo', { name: 'Player' }));
 const shown = () => screen.findByRole('region', { name: 'Now playing' });
 const gone = () => waitFor(() => expect(screen.queryByRole('region', { name: 'Now playing' })).toBeNull());
 
-const playing = async () => {
-  await start();
+const playing = async (storage: Record<string, string> = {}) => {
+  await start(storage);
   fireEvent.click(row('Mix'));
   await screen.findByText('Song 1');
   fireEvent.click(row('Song 1'));
@@ -36,14 +36,20 @@ describe('App player', () => {
   });
 
   it('shows the rate alone when the codec is unknown', async () => {
-    await start();
+    await start({ format: '1' });
     await player.getState().play([{ ratingKey: 'x', title: 'T' }], 0, false);
     state.status = { index: 0, position: 0, rate: 44100, paused: false, error: null, busy: false, ended: false };
     await waitFor(() => expect(document.getElementById('fmt')?.textContent).toBe('44.1 kHz'), { timeout: 2000 });
   });
 
-  it('shows the playing track with its format, and drives the controls', async () => {
+  it('hides the format line until it is turned on', async () => {
     await playing();
+    await waitFor(() => expect(player.getState().status.rate).toBe(96000), { timeout: 2000 });
+    expect(document.getElementById('fmt')).toBeNull();
+  });
+
+  it('shows the playing track with its format, and drives the controls', async () => {
+    await playing({ format: '1' });
     await waitFor(() => expect(bar().getByText('FLAC · 96 kHz')).toBeTruthy());
     fireEvent.click(bar().getByRole('button', { name: 'Pause' }));
     expect(sent('pause').at(-1)?.args).toEqual({ paused: true });
@@ -58,6 +64,9 @@ describe('App player', () => {
     await waitFor(() => expect(sent('volume').at(-1)?.args).toEqual({ volume: 0 }));
     fireEvent.input(bar().getByRole('slider', { name: 'Volume' }), { target: { value: '40' } });
     await waitFor(() => expect((sent('volume').at(-1)?.args as { volume: number }).volume).toBeCloseTo(0.16));
+    fireEvent.input(bar().getByRole('slider', { name: 'Volume' }), { target: { value: '0' } });
+    expect(bar().getByRole('button', { name: 'Unmute' }).title).toBe('Unmute (M)');
+    fireEvent.input(bar().getByRole('slider', { name: 'Volume' }), { target: { value: '40' } });
     const seek = bar().getByRole('slider', { name: 'Seek' });
 
     fireEvent.input(seek, { target: { value: '30' } });
@@ -213,6 +222,17 @@ describe('App player', () => {
     });
   });
 
+  it('closes the queue when the library behind it is clicked, but not for the player bar', async () => {
+    await playing();
+    fireEvent.click(bar().getByRole('button', { name: 'Queue' }));
+    const queue = await screen.findByRole('complementary', { name: 'Queue' });
+
+    fireEvent.pointerDown(bar().getByRole('button', { name: 'Pause' }));
+    expect(queue.classList.contains('closing')).toBe(false);
+    fireEvent.pointerDown(document.querySelector('main')!);
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Queue' })).toBeNull());
+  });
+
   it('opens the queue and Now Playing with lyrics, and closes them', async () => {
     await playing();
     fireEvent.click(bar().getByRole('button', { name: 'Queue' }));
@@ -323,6 +343,197 @@ describe('App player', () => {
     expect(app.getState()).toMatchObject({ nowOpen: true, ahead: [] });
   });
 
+  it("keeps the filter and each section's place across navigation, and closes menus", () => {
+    const app = createAppStore(null, player);
+    const mix = { ratingKey: 'p1', title: 'Mix' };
+
+    app.getState().filter('mi');
+    app.getState().go({ playlist: mix }, { title: 'Playlists', anchor: 6 });
+    app.setState({ menu: { x: 0, y: 0, items: [], owner: 'main:0' } });
+    app.getState().back({ title: 'Mix', anchor: 0 });
+    expect(app.getState()).toMatchObject({ gridQuery: 'mi', navKind: 'restore', menu: null });
+    app.getState().nav('albums', 12);
+    app.getState().nav('artists', 30);
+    expect(app.getState().nav('albums', 4)).toBe(30);
+    expect(app.getState()).toMatchObject({ root: 'albums', navKind: 'restore' });
+    app.getState().search('band');
+    app.getState().go({ album: 'al1' }, { title: 'Search', anchor: 0, px: 900 });
+    expect(app.getState().back({ title: 'Record', anchor: 0 })).toMatchObject({ px: 900 });
+    expect(app.getState()).toMatchObject({ route: { search: 'band' }, navKind: 'restore' });
+    expect(app.getState().nav('albums', 30)).toBe(0);
+    expect(app.getState().navKind).toBe('open');
+  });
+
+  it('turns the volume with the mouse wheel and names its level', async () => {
+    await playing();
+    const vol = screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+    const before = Number(vol.value);
+
+    fireEvent.wheel(vol, { deltaY: 10 });
+    fireEvent.wheel(vol, { deltaX: 80, deltaY: 0 });
+    expect(Number(vol.value)).toBe(before);
+    fireEvent.wheel(vol, { deltaY: 100 });
+    expect(Number(vol.value)).toBe(before - 5);
+    expect(vol.title).toBe(`Volume ${before - 5}% (Ctrl+↑/↓)`);
+  });
+
+  it('shows focus rings once arrow keys move focus, and fades the header only when the view changes', async () => {
+    await playing();
+    const fade = vi.spyOn(Element.prototype, 'animate');
+
+    fireEvent.pointerDown(window);
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(document.body.classList.contains('keys')).toBe(true);
+    fireEvent.pointerDown(window);
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', altKey: true });
+    expect(document.body.classList.contains('keys')).toBe(true);
+    fade.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Playlists' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Playlists'));
+    const after = fade.mock.contexts.filter((el) => (el as Element).matches('header')).length;
+
+    expect(after).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Playlists' }));
+    expect(fade.mock.contexts.filter((el) => (el as Element).matches('header'))).toHaveLength(after);
+    fade.mockRestore();
+  });
+
+  it('keeps a notice with Undo while the pointer rests on it', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const app = createAppStore(null, player);
+
+    app.getState().show('Removed', 3500, () => {});
+    app.getState().keepNotice(true);
+    vi.advanceTimersByTime(10_000);
+    expect(app.getState().notice).toBe('Removed');
+    app.getState().keepNotice(false);
+    vi.advanceTimersByTime(2000);
+    expect(app.getState()).toMatchObject({ notice: '', undo: null });
+  });
+
+  it('swaps in a fresh list when moving between views of the same kind', async () => {
+    await playing();
+    fireEvent.click(screen.getByRole('button', { name: 'Playlists' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Artists' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Artists'));
+    await waitFor(() => expect(document.querySelector('#content .grid')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Playlists' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Playlists'));
+    await waitFor(() => expect(document.querySelector('#content .grid')).not.toBeNull());
+    const grid = document.querySelector('#content .grid');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Artists' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Artists'));
+    await waitFor(() => expect(document.querySelector('#content .grid')).not.toBeNull());
+    expect(document.querySelector('#content .grid')).not.toBe(grid);
+  });
+
+  it('ignores Alt+arrow history keys on the Settings page, like the mouse buttons', async () => {
+    await playing();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const trail = document.getElementById('back');
+
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Settings');
+    expect(document.getElementById('back')).toBe(trail);
+  });
+
+  it('shows the muted icon once the volume reaches zero', async () => {
+    await playing();
+    const vol = screen.getByRole('slider', { name: 'Volume' });
+
+    fireEvent.change(vol, { target: { value: '0' } });
+    expect(document.querySelector('#mute svg')!.innerHTML).toContain('m16 9 6 6');
+  });
+
+  it('skips 10 seconds with the arrow keys on a focused seek bar', async () => {
+    await playing();
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    const plays = sent('play').length;
+
+    seek.focus();
+    const prevented = !fireEvent.keyDown(seek, { key: 'ArrowRight' });
+
+    expect(prevented).toBe(true);
+    expect(sent('play').length + sent('seek').length).toBeGreaterThan(plays);
+  });
+
+  it('never makes a muted player louder with volume down, and keeps the level to unmute to', async () => {
+    await playing();
+    const app = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+    const before = Number(app().value);
+
+    fireEvent.keyDown(document.body, { key: 'm' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', ctrlKey: true });
+    fireEvent.wheel(app(), { deltaY: 100 });
+    expect(app().value).toBe('0');
+    fireEvent.keyDown(document.body, { key: 'm' });
+    expect(Number(app().value)).toBe(before);
+    fireEvent.keyDown(document.body, { key: 'm' });
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', ctrlKey: true });
+    expect(app().value).toBe('5');
+  });
+
+  it('keeps one Tab stop per track list, on the playing row', async () => {
+    await playing();
+    const stops = [...document.querySelectorAll('#content .tracks .row')].filter((r) => (r as HTMLElement).tabIndex === 0);
+
+    expect(stops).toHaveLength(1);
+    expect(stops[0]?.closest('li')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('does not reorder the playlist grid under the pointer when a card starts playing', async () => {
+    await start({ played: JSON.stringify({ p2: Date.now() }) });
+    const titles = () => [...document.querySelectorAll('#content .card .t')].map((t) => t.textContent);
+
+    await waitFor(() => expect(titles()).toEqual(['Smart', 'Mix']));
+    fireEvent.click(screen.getByRole('button', { name: 'Play Mix' }));
+    await waitFor(() => expect(sent('play').length).toBeGreaterThan(0));
+    expect(titles()).toEqual(['Smart', 'Mix']);
+    fireEvent.contextMenu(row('Mix'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }));
+    fireEvent.input(await screen.findByLabelText('Name'), { target: { value: 'Moods' } });
+    fireEvent.submit(screen.getByLabelText('Name').closest('form')!);
+    await screen.findByText('Renamed to Moods');
+    await waitFor(() => expect(plexCalls().filter((c) => String(c.args.url).includes('playlistType')).length).toBeGreaterThan(1));
+    expect(titles()[0]).toBe('Smart');
+  });
+
+  it('gives Now Playing focus back to its opener even when the queue panel comes back', async () => {
+    await playing();
+    fireEvent.click(bar().getByRole('button', { name: 'Queue' }));
+    await screen.findByRole('complementary', { name: 'Queue' });
+    const cover = bar().getByRole('button', { name: 'Open now playing' });
+
+    cover.focus();
+    fireEvent.click(cover);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close now playing' }));
+    await screen.findByRole('complementary', { name: 'Queue' });
+    await waitFor(() => expect(document.activeElement).toBe(cover));
+  });
+
+  it('brings the sound back when unmuting from volume zero', async () => {
+    await playing();
+    const vol = screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+    const before = vol.value;
+
+    fireEvent.change(vol, { target: { value: '0' } });
+    fireEvent.keyDown(document.body, { key: 'm' });
+    expect(vol.value).toBe(before);
+  });
+
+  it('goes back and forward with Alt+arrows without seeking', async () => {
+    await playing();
+    const seeks = sent('play').length;
+
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Playlists'));
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Mix'));
+    expect(sent('play').length).toBe(seeks);
+  });
+
   it('answers keyboard shortcuts', async () => {
     await playing();
     const presses = sent('pause').length;
@@ -387,12 +598,15 @@ describe('App player', () => {
     await waitFor(() => expect(document.activeElement).toBe(close));
     fireEvent.click(close);
     await waitFor(() => expect(document.activeElement).toBe(queueButton));
-    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    const cover = bar().getByRole('button', { name: 'Open now playing' });
+
+    cover.focus();
+    fireEvent.click(cover);
     const closeNow = await screen.findByRole('button', { name: 'Close now playing' });
 
     await waitFor(() => expect(document.activeElement).toBe(closeNow));
     fireEvent.click(closeNow);
-    await waitFor(() => expect(document.activeElement).toBe(bar().getByRole('button', { name: 'Now playing' })));
+    await waitFor(() => expect(document.activeElement).toBe(cover));
   });
 
   it('follows the OS media controls', async () => {

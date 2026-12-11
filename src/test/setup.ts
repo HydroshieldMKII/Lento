@@ -4,6 +4,12 @@ import { afterEach, vi } from 'vitest';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null), convertFileSrc: (p: string, s: string) => `${s}://${p}` }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 
+vi.mock('@tauri-apps/api/window', () => {
+  const win = { show: vi.fn(async () => {}) };
+
+  return { getCurrentWindow: () => win };
+});
+
 vi.mock('@tauri-apps/api/webview', () => {
   const view = { setZoom: vi.fn(async () => {}) };
 

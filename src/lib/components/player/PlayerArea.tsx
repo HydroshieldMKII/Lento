@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { khz } from '../../api';
 import type { Actions } from '../../app/actions';
 import type { Navigation } from '../../app/nav';
@@ -7,12 +7,10 @@ import type { AppStore } from '../../app/store';
 import { useBodyClass } from '../../hooks/useBodyClass';
 import { useLinger } from '../../hooks/useLinger';
 import { hasNext, queueOf, trackOf } from '../../player/player';
-import { reduced, returnFocus } from '../../ui';
+import { ms, returnFocus } from '../../ui';
 import NowPlaying from './NowPlaying';
 import PlayerBar from './PlayerBar';
 import Queue from './Queue';
-
-const LEAVE = reduced() ? 0 : 200;
 
 function useTrackEffects(app: AppStore) {
   const hasTrack = usePlayer((state) => trackOf(state) != null);
@@ -31,7 +29,8 @@ function useTrackEffects(app: AppStore) {
   }, [app, hasTrack, nowOpen, queueOpen]);
 }
 
-export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigation; actions: Actions; showFormat: boolean }) {
+export default function PlayerArea({ nav, actions }: { nav: Navigation; actions: Actions }) {
+  const showFormat = useApp((state) => state.fmt);
   const store = usePlayerStore();
   const app = useAppStore();
   const track = usePlayer(trackOf);
@@ -51,16 +50,25 @@ export default function PlayerArea({ nav, actions, showFormat }: { nav: Navigati
   const ready = track != null && current != null;
   const nowShown = nowOpen && ready;
   const queueShown = queueOpen && !nowOpen && ready;
-  const nowKept = useLinger(nowShown, LEAVE);
-  const queueKept = useLinger(queueShown, LEAVE);
+  const nowKept = useLinger(nowShown, ms('--medium', 200));
+  const queueKept = useLinger(queueShown, ms('--quick', 120));
 
   useTrackEffects(app);
+
+  const nowOpener = useRef<HTMLButtonElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!nowShown) return;
+    const active = document.activeElement;
+
+    nowOpener.current = active instanceof HTMLButtonElement && active.closest('footer') ? active : nowRef.current;
+  }, [nowShown]);
 
   useEffect(() => {
     const was = shown.current;
 
     shown.current = { now: nowShown, queue: queueShown };
-    if (was.now && !nowShown) returnFocus(nowRef, nav.headingRef);
+    if (was.now && !nowShown) returnFocus(nowOpener, nav.headingRef);
     else if (was.queue && !queueShown) returnFocus(queueRef, nav.headingRef);
   }, [nowShown, queueShown, nav.headingRef]);
 

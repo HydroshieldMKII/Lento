@@ -5,7 +5,7 @@ import { useLibrary, type Navigation } from '../../app/nav';
 import { useApp, useAppStore } from '../../app/provider';
 import { playlistOf } from '../../app/store';
 import type { Grid } from '../../prefs';
-import { cardPx } from '../../ui';
+import { cardPx, ms } from '../../ui';
 import Art from './Art';
 import Icon from './Icon';
 
@@ -53,6 +53,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
   if (library) {
     if (result?.kind === 'artist') coverPath = result.artist.thumb;
     else if (result?.kind === 'tracks') coverPath = result.cover;
+    else if ('artist' in route) coverPath = route.thumb;
     else coverPath = pl?.composite;
   }
 
@@ -71,7 +72,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
     <header className={headerClass || undefined}>
       {coverPath && (
         <div className="hero-bg" aria-hidden="true">
-          <Art path={coverPath} px={cardPx()} fade={300} />
+          <Art path={coverPath} px={cardPx()} fade={ms('--slow', 300)} />
         </div>
       )}
       {library && trail.length > 0 && (
@@ -169,12 +170,12 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
           </div>
           {albumArtist && (
             <p className="byline">
-              <button type="button" className="link" onClick={() => nav.go({ artist: albumArtist.id, title: albumArtist.title })}>
+              <button type="button" className="link" onClick={() => nav.go({ artist: albumArtist.id, title: albumArtist.title, thumb: albumArtist.thumb })}>
                 {albumArtist.title}
               </button>
             </p>
           )}
-          {!isTopView && (
+          {!isTopView && !('search' in route) && (
             <p id="summary" hidden={page === 'settings'}>
               {result?.summary ?? ''}
             </p>

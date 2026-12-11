@@ -1,18 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { sortTracks, type CardSort, type Cfg } from '../../api';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { routeKey, sortTracks, type CardSort, type Cfg } from '../../api';
 import { createActions } from '../../app/actions';
 import { SharedContext } from '../../app/context';
 import { useLibrary, useNavigation } from '../../app/nav';
 import { useApp, useAppStore, usePlayerStore } from '../../app/provider';
 import type { AppStore } from '../../app/store';
 import { useKeyboardMode } from '../../hooks/useKeyboardMode';
+import { useLinger } from '../../hooks/useLinger';
 import { useMouseBackForward } from '../../hooks/useMouseBackForward';
 import { useNoContextMenu } from '../../hooks/useNoContextMenu';
 import { useShortcuts } from '../../hooks/useShortcuts';
 import { usePlayerSync } from '../../player/sync';
 import { readPref, writePref, type Grid } from '../../prefs';
+import { easing, ms } from '../../ui';
 import PlaylistDialogs from '../dialogs/PlaylistDialogs';
 import Content from '../library/Content';
 import PlayerArea from '../player/PlayerArea';
@@ -91,19 +93,36 @@ export default function Shell() {
   const shared = useServed();
   const [scrolled, setScrolled] = useState(false);
   const [cardSort, setSort] = useCardSort();
-  const [showFormat, setShowFormat] = useState(() => readPref('fmt'));
   const page = useApp((state) => state.page);
   const route = useApp((state) => state.route);
   const root = useApp((state) => state.root);
+  const trail = useApp((state) => state.trail);
   const sort = useApp((state) => state.sort);
   const nowOpen = useApp((state) => state.nowOpen);
   const menu = useApp((state) => state.menu);
   const ask = useApp((state) => state.ask);
   const notice = useApp((state) => state.notice);
   const theme = useApp((state) => state.theme);
+  const undo = useApp((state) => state.undo);
   const [toast, setToast] = useState('');
+  const [shownUndo, setShownUndo] = useState<(() => void) | null>(null);
 
-  if (notice && notice !== toast) setToast(notice);
+  const undoRef = useCallback(
+    (el: HTMLButtonElement | null) => () => {
+      if (el?.contains(document.activeElement)) heading.current?.focus({ preventScroll: true });
+    },
+    [],
+  );
+
+  const [shownAsk, setShownAsk] = useState(ask);
+  const askKept = useLinger(ask != null, ms('--quick', 120));
+
+  if (ask && ask !== shownAsk) setShownAsk(ask);
+
+  if (notice && (notice !== toast || (undo && undo !== shownUndo))) {
+    setToast(notice);
+    setShownUndo(undo ? () => undo : null);
+  }
 
   useMountEffects(app, main, heading, setScrolled);
   usePlayerSync();
@@ -111,11 +130,33 @@ export default function Shell() {
   useShortcuts(nav);
   useMouseBackForward(nav);
   useNoContextMenu();
-  useEffect(() => writePref('fmt', showFormat), [showFormat]);
+
+  const viewKey = page === 'settings' ? 'settings' : routeKey(route);
+  const firstView = useRef(viewKey);
 
   useLayoutEffect(() => {
-    if (theme === 'auto') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
+    if (firstView.current === viewKey) return;
+    firstView.current = '';
+    const bar = main.current?.querySelector<HTMLElement>(':scope > .topbar');
+
+    if (main.current?.scrollTop === 0 && bar) {
+      bar.style.transition = 'none';
+      setScrolled(false);
+      requestAnimationFrame(() => requestAnimationFrame(() => bar.style.removeProperty('transition')));
+    }
+
+    main.current?.querySelector(':scope > header')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms('--medium', 200), easing: easing('--ease') });
+  }, [viewKey]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+
+    root.classList.add('theming');
+    if (theme === 'auto') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theming')));
+
+    return () => cancelAnimationFrame(id);
   }, [theme]);
 
   const result = library.result;
@@ -126,15 +167,16 @@ export default function Shell() {
 
   const shown = useMemo(() => (result?.kind === 'tracks' ? sortTracks(result.items, sort) : []), [result, sort]);
   const openSettings = () => app.getState().showPage('settings');
+  const section = [route, ...trail.map((s) => s.route).reverse()].find((r) => 'view' in r || 'search' in r);
   const { editor } = actions;
 
   return (
     <SharedContext value={shared}>
       <Sidebar
-        root={'search' in route ? 'search' : root}
+        root={section ? ('search' in section ? 'search' : section.view) : root}
         settings={page === 'settings'}
         inert={nowOpen}
-        onnav={app.getState().nav}
+        onnav={nav.nav}
         onsettings={openSettings}
         onopen={nav.go}
       />
@@ -144,22 +186,54 @@ export default function Shell() {
         </div>
         <Header nav={nav} actions={actions} cardSort={cardSort} onsort={setSort} shown={shown} />
         <div id="content" aria-busy={page === 'library' && library.loading}>
-          <Content nav={nav} actions={actions} cardSort={cardSort} shown={shown} showFormat={showFormat} onformat={setShowFormat} openSettings={openSettings} />
+          <Content nav={nav} actions={actions} cardSort={cardSort} shown={shown} openSettings={openSettings} />
         </div>
       </main>
-      <PlayerArea nav={nav} actions={actions} showFormat={showFormat} />
+      <PlayerArea nav={nav} actions={actions} />
       {menu && <Menu {...menu} onclose={actions.closeMenu} />}
-      {ask && (
+      {askKept && shownAsk && (
         <PlaylistDialogs
-          ask={ask}
+          ask={shownAsk}
+          closing={!ask}
           onclose={editor.cancel}
           onadd={(playlist, tracks, name) => void editor.addTo(playlist, tracks, name)}
           onrename={(playlist, name) => void editor.rename(playlist, name)}
           ondelete={(playlist) => void editor.remove(playlist)}
         />
       )}
-      <div className={notice ? 'notice shown' : 'notice'} role="status" onTransitionEnd={() => notice || setToast('')}>
+      <div
+        className={notice ? 'notice shown' : 'notice'}
+        role="status"
+        onPointerEnter={() => app.getState().keepNotice(true)}
+        onPointerLeave={(e) => {
+          if (!e.currentTarget.contains(document.activeElement)) app.getState().keepNotice(false);
+        }}
+        onFocus={() => app.getState().keepNotice(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) app.getState().keepNotice(false);
+        }}
+        onTransitionEnd={(e) => {
+          if (e.target !== e.currentTarget || notice) return;
+          setToast('');
+          setShownUndo(null);
+        }}
+      >
         {toast}
+        {shownUndo && (
+          <button
+            type="button"
+            className="btn ghost"
+            ref={undoRef}
+            disabled={!undo}
+            onClick={() => {
+              heading.current?.focus({ preventScroll: true });
+              app.setState({ notice: '', undo: null });
+              shownUndo();
+            }}
+          >
+            Undo
+          </button>
+        )}
       </div>
     </SharedContext>
   );

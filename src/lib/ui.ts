@@ -1,10 +1,22 @@
 import type { RefObject } from 'react';
 
-export type MenuItem = { label: string; run: () => void; danger?: boolean };
+export type MenuItem = { label: string; run: () => void; danger?: boolean; group?: number };
 
 export const cardPx = () => (devicePixelRatio > 1.5 ? 480 : 328);
 
+const SCROLLING = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Tab']);
+
+export const scrolls = (e: { key: string }) => SCROLLING.has(e.key);
+
+export const MOD = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl';
+
 export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+export const ms = (name: string, fallback: number) => parseFloat(token(name)) * 1000 || fallback;
+
+export const easing = (name: '--ease' | '--ease-in') => token(name) || 'ease';
 
 export function returnFocus(opener: RefObject<HTMLButtonElement | null>, heading: RefObject<HTMLElement | null>) {
   const active = document.activeElement;

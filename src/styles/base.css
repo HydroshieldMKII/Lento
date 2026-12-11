@@ -19,6 +19,32 @@
   --slow: 0.3s;
   --follow: 0.6s;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --cross: 0.45s;
+  --control-line: light-dark(color-mix(in srgb, var(--text) 50%, transparent), color-mix(in srgb, var(--text) 40%, transparent));
+  --press: color-mix(in srgb, var(--text) 10%, transparent);
+  caret-color: var(--accent);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 22%, transparent) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text) 36%, transparent);
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -145,28 +171,40 @@ nav {
   color: var(--muted);
   text-align: left;
   transition:
-    background var(--quick),
-    color var(--quick);
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 .nav:hover {
   background: var(--hover);
   color: var(--text);
 }
 .nav[aria-current='page'] {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 600;
+}
+.nav[aria-current='page'] > svg {
+  color: var(--accent);
+}
+.nav[aria-current='true'] {
+  color: var(--text);
 }
 .origin {
   margin-top: 18px;
+  animation: fade var(--medium) var(--ease);
 }
 .origin-label {
   padding: 0 10px 4px;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.origin .nav .art {
+  display: none;
+  width: 24px;
+  border-radius: 4px;
 }
 .nav .label {
   min-width: 0;
@@ -186,21 +224,26 @@ main {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
+  z-index: 3;
+  overflow: hidden;
   height: 48px;
   margin-bottom: -48px;
+  line-height: 47px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 max(32px, calc(50% - var(--wide) / 2));
   border-bottom: 1px solid var(--line);
   background: var(--bg);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity var(--medium),
+    opacity var(--medium) var(--ease),
     visibility var(--medium);
+}
+main:has(.thead) .topbar {
+  border-bottom-color: transparent;
 }
 .topbar.shown {
   visibility: visible;
@@ -219,6 +262,9 @@ header {
   border-radius: 6px;
   color: var(--muted);
   font-size: 13px;
+  transition:
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 #back:hover {
   background: var(--hover);
@@ -257,12 +303,12 @@ header.hero {
 h1 {
   margin: 0;
   font-size: 26px;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-h1:focus {
+#heading:focus {
   outline: none;
 }
 #summary {
@@ -310,6 +356,7 @@ header.has-cover h1 {
 }
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-left: auto;
 }
@@ -327,11 +374,12 @@ header.has-cover h1 {
   padding: 0 max(16px, calc(50% - var(--wide) / 2 - 16px)) 32px;
 }
 #content > :not(.skeleton) {
-  animation: fade var(--medium) ease;
+  animation: fade var(--medium) var(--ease);
 }
 
 .art {
   position: relative;
+  isolation: isolate;
   display: block;
   flex: none;
   overflow: hidden;
@@ -373,10 +421,15 @@ header.has-cover h1 {
 .art img.fading {
   z-index: 1;
   opacity: 0;
-  transition: opacity var(--fade) ease;
-  will-change: opacity;
+  transition: opacity var(--fade) var(--ease);
+}
+.art:has(img.shown) > svg {
+  visibility: hidden;
 }
 img {
   -webkit-user-drag: none;
   user-select: none;
+}
+html {
+  background: var(--bg);
 }

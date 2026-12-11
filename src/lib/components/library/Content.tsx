@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { COPY, albumCard, albumRoute, artistCard, artistRoute, playlistCard, sortCards, type CardSort, type Loaded, type Track } from '../../api';
+import { useMemo, useState } from 'react';
+import { COPY, routeKey, albumCard, albumRoute, artistCard, artistRoute, playlistCard, sortCards, type CardSort, type Loaded, type Track } from '../../api';
 import type { Actions } from '../../app/actions';
 import { useLibrary, type Navigation } from '../../app/nav';
 import { playlistOf } from '../../app/store';
@@ -19,12 +19,10 @@ type Props = {
   actions: Actions;
   cardSort: Record<Grid, CardSort>;
   shown: Track[];
-  showFormat: boolean;
-  onformat: (on: boolean) => void;
   openSettings: () => void;
 };
 
-export default function Content({ nav, actions, cardSort, shown, showFormat, onformat, openSettings }: Props) {
+export default function Content({ nav, actions, cardSort, shown, openSettings }: Props) {
   const { result: loaded, loading, error, reload } = useLibrary();
   const app = useAppStore();
   const page = useApp((s) => s.page);
@@ -32,7 +30,6 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
   const route = useApp((s) => s.route);
   const sort = useApp((s) => s.sort);
   const gridQuery = useApp((s) => s.gridQuery);
-  const played = useApp((s) => s.played);
   const store = usePlayerStore();
   const currentKey = usePlayer((s) => trackOf(s)?.ratingKey ?? null);
   const current = usePlayer((s) => s.current);
@@ -46,15 +43,31 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
     return list === from && k !== undefined && k < list.length ? k : null;
   };
 
+  const navId = useApp((s) => s.navId);
+  const [kept, setKept] = useState<{ at: string; keys: string[] }>({ at: '', keys: [] });
+  const at = `${navId}:${cardSort.grid}`;
+
+  const grid = useMemo(() => {
+    if (loaded?.kind !== 'grid') return null;
+    const sorted = sortCards(loaded.items, cardSort.grid, app.getState().played);
+
+    if (kept.at !== at) return sorted;
+    const place = new Map(kept.keys.map((k, i) => [k, i]));
+
+    return [...sorted].sort((a, b) => (place.get(a.ratingKey) ?? -1) - (place.get(b.ratingKey) ?? -1));
+  }, [loaded, cardSort.grid, app, kept, at]);
+
+  if (grid && kept.at !== at) setKept({ at, keys: grid.map((p) => p.ratingKey) });
+
   const result = useMemo((): Loaded | null => {
-    if (loaded?.kind === 'grid') return { ...loaded, items: sortCards(loaded.items, cardSort.grid, played) };
+    if (loaded?.kind === 'grid' && grid) return { ...loaded, items: grid };
     if (loaded?.kind === 'artists') return { ...loaded, items: sortCards(loaded.items, cardSort.artists) };
     if (loaded?.kind === 'albums') return { ...loaded, items: sortCards(loaded.items, cardSort.albums) };
 
     return loaded;
-  }, [loaded, cardSort.grid, cardSort.artists, cardSort.albums, played]);
+  }, [loaded, grid, cardSort.artists, cardSort.albums]);
 
-  if (page === 'settings') return <Settings cfg={cfg} showFormat={showFormat} onformat={onformat} onsave={actions.save} />;
+  if (page === 'settings') return <Settings cfg={cfg} onsave={actions.save} />;
   if (!cfg) return <StateView line={COPY.connect[0]} detail={COPY.connect[1]} actions={[{ label: 'Open settings', kind: 'filled', run: openSettings }]} />;
 
   if ('search' in route) {
@@ -63,7 +76,8 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
         query={route.search}
         onopen={nav.go}
         onplay={playIn}
-        onplaycard={(r) => void actions.playRoute(r)}
+        onplaycard={(r) => actions.playRoute(r)}
+        onalbummenu={actions.albumMenu}
         onmenu={actions.trackMenu}
         onartist={actions.toArtist}
         onalbum={actions.toAlbum}
@@ -98,48 +112,53 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
     case 'grid':
       return (
         <CardGrid
+          key={routeKey(route)}
           anchored
           items={result.items}
           card={playlistCard}
           noun="playlists"
           query={gridQuery}
           onopen={(p) => nav.go({ playlist: p })}
-          onplay={(p) => void actions.playRoute({ playlist: p })}
+          onplay={(p) => actions.playRoute({ playlist: p })}
           onmenu={actions.playlistMenu}
         />
       );
     case 'artists':
       return (
         <CardGrid
+          key={routeKey(route)}
           anchored
           items={result.items}
           card={artistCard}
           noun="artists"
           query={gridQuery}
           onopen={(a) => nav.go(artistRoute(a))}
-          onplay={(a) => void actions.playRoute(artistRoute(a))}
+          onplay={(a) => actions.playRoute(artistRoute(a))}
         />
       );
     case 'albums':
       return (
         <CardGrid
+          key={routeKey(route)}
           anchored
           items={result.items}
           card={albumCard}
           noun="albums"
           query={gridQuery}
           onopen={(a) => nav.go(albumRoute(a))}
-          onplay={(a) => void actions.playRoute(albumRoute(a))}
+          onplay={(a) => actions.playRoute(albumRoute(a))}
           onmenu={(a, x, y, owner) => actions.albumMenu(albumRoute(a), x, y, owner)}
         />
       );
     case 'artist':
       return (
         <ArtistView
+          key={routeKey(route)}
           result={result}
           onplay={playIn}
           onopen={nav.go}
-          onplaycard={(r) => void actions.playRoute(r)}
+          onplaycard={(r) => actions.playRoute(r)}
+          onalbummenu={actions.albumMenu}
           onmenu={actions.trackMenu}
           onartist={actions.toArtist}
           onalbum={actions.toAlbum}
@@ -150,6 +169,7 @@ export default function Content({ nav, actions, cardSort, shown, showFormat, onf
     case 'tracks':
       return (
         <TrackList
+          key={routeKey(route)}
           anchored
           tracks={shown}
           sort={sort}

@@ -1,4 +1,4 @@
-import { albumCard, albumRoute, type Album, type Loaded, type Track } from '../../api';
+import { albumCard, albumCardActions, type Album, type Loaded, type Track } from '../../api';
 import CardGrid from './CardGrid';
 import TrackList from './TrackList';
 
@@ -7,7 +7,8 @@ type Props = {
   result: Extract<Loaded, { kind: 'artist' }>;
   onplay: (tracks: Track[], i: number) => void;
   onopen: (r: AlbumRoute) => void;
-  onplaycard: (r: AlbumRoute) => void;
+  onplaycard: (r: AlbumRoute) => unknown;
+  onalbummenu?: (r: AlbumRoute, x: number, y: number, owner: string) => void;
   onmenu: (t: Track, x: number, y: number, owner: string) => void;
   onartist: (t: Track) => void;
   onalbum: (t: Track) => void;
@@ -17,7 +18,7 @@ type Props = {
 
 const releaseCard = (a: Album) => albumCard(a, false);
 
-export default function ArtistView({ result, onplay, onopen, onplaycard, onmenu, onartist, onalbum, currentKey, currentIndex }: Props) {
+export default function ArtistView({ result, onplay, onopen, onplaycard, onalbummenu, onmenu, onartist, onalbum, currentKey, currentIndex }: Props) {
   const top = result.top;
 
   return (
@@ -40,14 +41,7 @@ export default function ArtistView({ result, onplay, onopen, onplaycard, onmenu,
       {result.releases.length > 0 && (
         <>
           <h2 className="section-h">Releases</h2>
-          <CardGrid
-            anchored
-            items={result.releases}
-            card={releaseCard}
-            noun="releases"
-            onopen={(a) => onopen(albumRoute(a))}
-            onplay={(a) => onplaycard(albumRoute(a))}
-          />
+          <CardGrid anchored items={result.releases} card={releaseCard} noun="releases" {...albumCardActions(onopen, onplaycard, onalbummenu)} />
         </>
       )}
     </>

@@ -22,8 +22,9 @@
   padding: 0 48px 0 16px;
   border-radius: 8px;
   text-align: left;
+  transition: background-color var(--quick) var(--ease);
 }
-.row:hover {
+.tracks li:hover .row {
   background: var(--hover);
 }
 .row:focus-visible {
@@ -35,7 +36,7 @@
 .row.thead {
   position: sticky;
   top: 48px;
-  z-index: 1;
+  z-index: 2;
   height: 36px;
   margin-bottom: 4px;
   border-radius: 0;
@@ -43,11 +44,11 @@
   background: var(--bg);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   letter-spacing: 0.02em;
 }
 .thead .t {
-  grid-column: span 2;
+  grid-column: 3;
 }
 .sort {
   display: inline-flex;
@@ -58,6 +59,7 @@
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
+  transition: color var(--quick) var(--ease);
 }
 .sort:hover {
   color: var(--text);
@@ -113,15 +115,15 @@
   height: 14px;
   visibility: hidden;
 }
-.row:hover .num,
+.tracks li:hover .row .num,
 .keys .row:focus-visible .num {
   visibility: hidden;
 }
-.row:hover .hover-play,
+.tracks li:hover .row .hover-play,
 .keys .row:focus-visible .hover-play {
   visibility: visible;
 }
-li[aria-current='true'] .row .hover-play {
+.tracks li[aria-current='true'] .row .hover-play {
   visibility: hidden;
 }
 .lead {
@@ -147,7 +149,35 @@ li[aria-current='true'] .row .hover-play {
   font-weight: 500;
 }
 .meta .a {
-  font-size: 12.5px;
+  font-size: 12px;
+}
+.meta .sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.meta .sub .a {
+  flex-shrink: 4;
+  min-width: 0;
+}
+.meta .sub .a:empty {
+  display: none;
+}
+.meta .q {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meta .a:not(:empty) + .q::before {
+  content: '·';
+  content: '·' / '';
+  margin-right: 6px;
 }
 .album {
   font-size: 13px;
@@ -167,21 +197,26 @@ li[aria-current='true'] .row .hover-play {
   align-items: flex-end;
   gap: 2px;
   height: 14px;
-  opacity: calc(0.45 + 0.55 * var(--amp));
+  opacity: calc(0.6 + 0.4 * var(--amp));
   transition: --amp var(--slow) var(--ease);
-  will-change: transform;
 }
 .eq i {
+  --rest: 0.45;
   width: 3px;
-  height: calc((0.3 + 0.7 * var(--wave) * var(--amp)) * 100%);
+  height: 100%;
   border-radius: 1px;
   background: var(--accent);
+  transform: scaleY(calc(var(--rest) * (1 - var(--amp)) + (0.3 + 0.7 * var(--wave)) * var(--amp)));
+  transform-origin: bottom;
+  will-change: transform;
   animation: eq 0.9s ease-in-out infinite;
 }
 .eq i:nth-child(2) {
+  --rest: 0.75;
   animation-delay: -0.15s;
 }
 .eq i:nth-child(3) {
+  --rest: 0.35;
   animation-delay: -0.3s;
 }
 @keyframes eq {
@@ -243,19 +278,21 @@ li[aria-current='true'] .eq {
   margin-bottom: 10px;
   border-radius: 10px;
   box-shadow: 0 0 0 1px var(--line);
-  transition: transform var(--quick) var(--ease);
+  transition:
+    transform var(--medium) var(--ease),
+    filter var(--quick) var(--ease);
 }
 .card.round .art {
   border-radius: 50%;
 }
-.card:hover .art {
+.grid li:hover .card .art {
   transform: translateY(-2px);
 }
 .card .t {
-  font-weight: 550;
+  font-weight: 500;
 }
 .card .a {
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .grid ul {
   grid-column: 1 / -1;
@@ -286,8 +323,8 @@ li[aria-current='true'] .eq {
   box-shadow: var(--shadow);
   opacity: 0;
   transition:
-    opacity var(--quick),
-    transform var(--quick) var(--ease);
+    opacity var(--quick) var(--ease),
+    transform var(--medium) var(--ease);
 }
 .card-more {
   position: absolute;
@@ -297,21 +334,28 @@ li[aria-current='true'] .eq {
   color: var(--text);
   box-shadow: var(--shadow);
   opacity: 0;
-  transition: opacity var(--quick);
+  transition:
+    opacity var(--quick) var(--ease),
+    transform var(--medium) var(--ease),
+    background-color var(--quick) var(--ease);
+}
+.grid li:hover :is(.card-play, .card-more) {
+  transform: translateY(-2px);
 }
 .grid li:hover :is(.card-play, .card-more),
 .keys .grid li:focus-within :is(.card-play, .card-more),
 .grid li.menu-open :is(.card-play, .card-more) {
   opacity: 1;
 }
-.card-play:hover {
-  transform: scale(1.06);
+.grid li:hover .card-play:hover {
+  transform: translateY(-2px) scale(1.06);
 }
 
 .tracks.skeleton {
-  padding-top: 41px;
+  padding-top: 40px;
 }
 .skeleton {
+  pointer-events: none;
   animation: fade var(--medium) 0.15s backwards;
 }
 .skel {
@@ -336,7 +380,7 @@ li[aria-current='true'] .eq {
 }
 .state .line {
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 600;
 }
 .state .detail {
   max-width: 440px;
@@ -358,33 +402,46 @@ li[aria-current='true'] .eq {
   padding: 0 14px;
   border-radius: 8px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   transition:
-    background var(--quick),
-    filter var(--quick),
+    background-color var(--quick) var(--ease),
+    border-color var(--quick) var(--ease),
+    filter var(--quick) var(--ease),
     transform var(--quick) var(--ease);
 }
 .btn.filled {
   background: var(--accent);
   color: var(--on-accent);
 }
-.btn.filled:hover {
+.btn.filled:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 .btn.outline {
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
 }
-.btn.outline:hover,
-.btn.ghost:hover {
+.btn[aria-busy='true'] {
+  opacity: 1;
+}
+.btn.outline:hover:not(:disabled),
+.btn.ghost:hover:not(:disabled) {
   background: var(--hover);
 }
 .btn.danger {
   background: #b42318;
   color: #fff;
 }
+.btn.danger:hover {
+  filter: brightness(1.08);
+}
 
-.tracks li.dragging .row {
-  opacity: 0.5;
+.tracks li.dragging {
+  z-index: 1;
+}
+.tracks li.dragging .row,
+.tracks li.dragging .row:active {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translateY(var(--drag-y, 0));
 }
 
 .tracks li.drop-before::before,
@@ -393,9 +450,9 @@ li[aria-current='true'] .eq {
   position: absolute;
   left: 16px;
   right: 48px;
-  height: 1px;
+  height: 2px;
+  border-radius: 1px;
   background: var(--accent);
-  opacity: 0.7;
   pointer-events: none;
 }
 .tracks li.drop-before::before {
@@ -408,4 +465,66 @@ li[aria-current='true'] .eq {
 .tracks.reordering,
 .tracks.reordering .row {
   cursor: grabbing;
+}
+
+:is(.icon-btn, .btn.outline, .btn.ghost, .row, .menu button, .dialog-item, .nav, .sort):active:not(:disabled) {
+  background: var(--press);
+}
+#back:active {
+  background: var(--press);
+}
+.row.thead:active:not(:disabled),
+.thead .sort:active:not(:disabled) {
+  background: none;
+}
+.no-added .added {
+  display: none;
+}
+.results {
+  transition: opacity var(--quick) var(--ease);
+}
+.results.stale {
+  opacity: 0.55;
+}
+.grid li:hover .card-play:active {
+  transform: translateY(-2px) scale(0.96);
+}
+.grid .card-more:active:not(:disabled) {
+  background: color-mix(in srgb, var(--surface) 80%, var(--text));
+}
+.card .bar {
+  margin: 5px 0;
+}
+.card .bar + .bar {
+  margin: 4px 0 3px;
+}
+.header-actions,
+.title-row .filter {
+  animation: fade var(--medium) var(--ease);
+}
+.grid li .card:active .art {
+  filter: brightness(0.92);
+}
+@media (min-width: 1100px) {
+  main .no-added .row {
+    grid-template-columns: 32px 40px minmax(0, 2fr) minmax(0, 1.4fr) 56px;
+  }
+}
+.grid li .card-play[aria-busy='true'] {
+  opacity: 1;
+}
+.tracks .row:has(.go:active) {
+  background: var(--hover);
+}
+.grid .card-more {
+  transition:
+    opacity var(--quick) var(--ease),
+    transform var(--medium) var(--ease),
+    background-color var(--quick) var(--ease);
+}
+.thead .sort {
+  font-size: inherit;
+}
+.nav[aria-current='page']:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }

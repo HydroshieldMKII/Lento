@@ -27,6 +27,7 @@ describe('App navigation', () => {
     localStorage.clear();
     render(createElement(App));
     await screen.findByRole('heading', { name: 'Plex server' });
+    expect(screen.queryByText('Enter its address and your token to start.')).toBeNull();
     fireEvent.click(nav('Artists'));
     await screen.findByText('Connect to your Plex server');
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
@@ -128,6 +129,7 @@ describe('App navigation', () => {
     fireEvent.input(field, { target: { value: 'band' } });
     await screen.findByText('Song 1', {}, { timeout: 2000 });
     expect(screen.getByRole('heading', { name: 'Artists' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More options for Record' })).toBeTruthy();
     fireEvent.click(row('Song 3'));
     expect(sent('play').at(-1)?.args).toMatchObject({ index: 2 });
     fireEvent.contextMenu(row('Song 1'));
@@ -139,6 +141,28 @@ describe('App navigation', () => {
     await waitFor(() => expect(sent('play').length).toBe(3));
     fireEvent.keyDown(field, { key: 'Escape' });
     await waitFor(() => expect(document.getElementById('content')!.textContent).not.toContain('Song 1'));
+  });
+
+  it('guides an empty search, shows loading, failure with retry, and no results', async () => {
+    await start();
+    fireEvent.click(nav('Search'));
+    const field = await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' });
+
+    expect(screen.getByText('Search your library')).toBeTruthy();
+    expect(document.getElementById('summary')).toBeNull();
+    state.fail = /hubs\/search/;
+    fireEvent.input(field, { target: { value: 'band' } });
+    expect(document.querySelector('#content .skeleton')).toBeTruthy();
+    await screen.findByText('Search failed', {}, { timeout: 2000 });
+    state.fail = null;
+
+    let release = () => {};
+
+    state.hold = { path: /hubs\/search/, until: new Promise<void>((done) => (release = done)) };
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Search failed')).toBeNull());
+    release();
+    await screen.findByText('Song 1', {}, { timeout: 2000 });
   });
 
   it('opens an artist and an album from the search results', async () => {
@@ -162,6 +186,24 @@ describe('App navigation', () => {
     }
   });
 
+  it('marks Search in the sidebar for a result opened from a search started with /', async () => {
+    await start();
+    fireEvent.keyDown(document.body, { key: '/' });
+    fireEvent.input(await screen.findByRole('searchbox', { name: 'Search artists, albums and tracks' }), { target: { value: 'band' } });
+    await screen.findByText('Song 1', {}, { timeout: 2000 });
+
+    fireEvent.click(
+      screen
+        .getAllByText('Band')
+        .find((e) => e.closest('.card'))!
+        .closest('button')!,
+    );
+
+    await screen.findByText('Popular');
+    expect(nav('Search').getAttribute('aria-current')).toBe('true');
+    expect(nav('Playlists').getAttribute('aria-current')).toBeNull();
+  });
+
   it('shows a load error with a retry, and an empty smart playlist', async () => {
     state.fail = /playlists\?playlistType/;
     localStorage.clear();
@@ -169,7 +211,14 @@ describe('App navigation', () => {
     render(createElement(App));
     await screen.findByText('Could not load this view');
     state.fail = null;
+
+    let release = () => {};
+
+    state.hold = { path: /playlists\?playlistType/, until: new Promise<void>((done) => (release = done)) };
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(document.querySelector('#content .skeleton')).toBeTruthy());
+    expect(screen.queryByText('Could not load this view')).toBeNull();
+    release();
     fireEvent.click(await screen.findByText('Smart'));
     await screen.findByText('This smart playlist is empty');
     expect(plexCalls().length).toBeGreaterThan(2);

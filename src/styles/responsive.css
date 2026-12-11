@@ -23,7 +23,7 @@
   .np {
     padding-bottom: 16px;
   }
-  .np-now .art {
+  .np-cover {
     width: min(100%, 46vh);
     margin-bottom: 12px;
   }
@@ -49,10 +49,23 @@
     width: 44px;
     padding: 0;
   }
+  .origin .nav > svg {
+    display: none;
+  }
+  .origin .nav .art {
+    display: block;
+  }
 }
 @media (max-width: 719px) {
   header {
     padding: 24px 20px 12px;
+  }
+  .grid {
+    padding-inline: 12px;
+  }
+  .section-h,
+  .settings {
+    margin-inline: 12px;
   }
   .head-main {
     gap: 16px;
@@ -106,7 +119,7 @@
     align-items: stretch;
     padding: 56px 20px 16px;
   }
-  .np-now .art {
+  .np-cover {
     width: min(100%, 32vh);
     margin-bottom: 12px;
   }
@@ -145,18 +158,64 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
+  :root {
+    --follow: 0.2s;
   }
-  .lyrics.timed li,
-  .card:hover .art,
-  .card-play,
-  .btn,
-  #toggle {
+  .np,
+  .np-bg.closing ~ .np,
+  .dialog[open],
+  .dialog.closing,
+  .queue-panel,
+  .queue-panel.closing {
+    animation-name: fade;
+    transform: none;
+  }
+  .np-cover > :is(.art, .pulse) {
     transform: none !important;
+    animation-name: fade;
+  }
+  .np-cover:active > :is(.art, .pulse) {
+    scale: none;
+  }
+  .lyrics .dots,
+  footer {
+    transition-property: opacity, background-color, border-color;
+  }
+  .np-bg.closing ~ .np,
+  .dialog.closing,
+  .queue-panel.closing {
+    animation-name: fade-out;
+  }
+  .settings .check input::before {
+    transition: none;
+  }
+  .notice,
+  .notice.shown {
+    transform: translateX(-50%);
+    transition-property: opacity, visibility;
+  }
+  :is(
+    .grid li:hover .card .art,
+    .grid li:hover :is(.card-play, .card-more),
+    .card-play:hover,
+    #toggle:hover,
+    #toggle:active,
+    .card-play:active,
+    .btn.filled:active
+  ),
+  .grid li:hover .card-play:hover {
+    transform: none !important;
+  }
+  #toggle.busy::after,
+  .card-play[aria-busy='true']::after,
+  .signin .busy::before {
+    animation: pulse 1.2s steps(2) infinite;
+    border-top-color: var(--accent);
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
   }
 }
 
@@ -165,16 +224,19 @@
   color: inherit;
   padding: 0;
   border-radius: 3px;
+  cursor: pointer;
 }
 .link:hover {
   text-decoration: underline;
 }
-.byline .link {
+.byline .link,
+.lyrics-note .link {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 3px;
 }
-.byline .link:hover {
+.byline .link:hover,
+.lyrics-note .link:hover {
   text-decoration-color: currentColor;
 }
 .go {
@@ -184,12 +246,13 @@
   width: fit-content;
   max-width: 100%;
 }
-.row:hover .go:hover {
+.tracks li:hover .row .go:hover {
   text-decoration: underline;
 }
 footer .now .a.links {
   display: flex;
   min-width: 0;
+  overflow: visible;
 }
 footer .now .a.links > :not(.sep) {
   min-width: 0;
@@ -220,25 +283,33 @@ header.round .head-main > .art {
 .byline {
   margin: 4px 0 0;
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .section-h {
   margin: 28px 16px 12px;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
 }
 #content > .section-h:first-child,
+.results > .section-h:first-child,
 #content > .grid-empty:empty + .section-h {
   margin-top: 8px;
 }
 #search-field {
   width: min(100%, 420px);
+  margin-left: 0;
 }
 #content li {
   scroll-margin-top: 88px;
 }
 #content .grid li {
   scroll-margin-top: 48px;
+}
+.signin > .btn {
+  min-width: 140px;
+}
+.signin > .btn[aria-disabled='true'] {
+  cursor: default;
 }
 .signin {
   display: flex;
@@ -298,8 +369,8 @@ header.round .head-main > .art {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.settings .pref select {
-  min-width: 0;
+.audio-info .pref select {
+  max-width: 320px;
 }
 .audio-info dl {
   display: grid;
@@ -316,4 +387,12 @@ header.round .head-main > .art {
   grid-column: 2;
   margin: 0;
   overflow-wrap: anywhere;
+}
+.lyrics-note .link {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyrics .dots.gone {
+    transform: none;
+  }
 }

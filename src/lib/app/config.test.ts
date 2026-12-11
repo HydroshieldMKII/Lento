@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cfg, mount, row, start } from '../../test/app';
 import { plexCalls, sent, serve, state } from '../../test/plex';
 import { readCfg, readPref } from '../prefs';
@@ -24,6 +25,24 @@ beforeEach(() => {
 
 afterEach(() => {
   window.__lentoToken = undefined;
+});
+
+describe('display preferences', () => {
+  it('reads format and quality as off unless stored as 1, ignoring the old always-written fmt', () => {
+    localStorage.setItem('fmt', '1');
+    onTestFinished(() => localStorage.removeItem('fmt'));
+    expect(readPref('format')).toBe(false);
+
+    for (const key of ['format', 'quality'] as const) {
+      localStorage.removeItem(key);
+      expect(readPref(key)).toBe(false);
+      localStorage.setItem(key, '0');
+      expect(readPref(key)).toBe(false);
+      localStorage.setItem(key, '1');
+      expect(readPref(key)).toBe(true);
+      localStorage.removeItem(key);
+    }
+  });
 });
 
 describe('readCfg', () => {
@@ -120,6 +139,16 @@ describe('staying in Settings', () => {
     expect(screen.queryByText('Connection successful')).toBeNull();
   });
 
+  it('shows success in place of the manual-entry hint, so typing afterwards does not move the fields', async () => {
+    await start();
+    await saveToken('new');
+    const slot = screen.getByText('Connection successful');
+
+    expect(screen.queryByText('Or enter the address and token yourself.')).toBeNull();
+    fireEvent.input(screen.getByLabelText('Plex token'), { target: { value: 'newer' } });
+    expect(slot.textContent).toBe('Or enter the address and token yourself.');
+  });
+
   it('clears an earlier error when a sign-in connects', async () => {
     await start();
     const plex = vi.mocked(invoke).getMockImplementation()!;
@@ -180,6 +209,29 @@ describe('scale', () => {
     await start({ scale: '1.5' });
 
     expect(setZoom).toHaveBeenLastCalledWith(1.5);
+  });
+
+  it('shows the window only once the stored scale is applied', async () => {
+    const show = vi.spyOn(getCurrentWindow(), 'show');
+
+    show.mockClear();
+
+    let applied = () => {};
+
+    setZoom.mockImplementationOnce(() => new Promise<void>((done) => (applied = done)));
+    await start({ scale: '1.5' });
+    expect(show).not.toHaveBeenCalled();
+    applied();
+    await waitFor(() => expect(show).toHaveBeenCalled());
+  });
+
+  it('shows the window even when applying the scale hangs', async () => {
+    const show = vi.spyOn(getCurrentWindow(), 'show');
+
+    show.mockClear();
+    setZoom.mockImplementationOnce(() => new Promise<void>(() => {}));
+    await start({ scale: '1.5' });
+    await waitFor(() => expect(show).toHaveBeenCalled());
   });
 
   it('falls back to 100% for an unknown stored scale', async () => {

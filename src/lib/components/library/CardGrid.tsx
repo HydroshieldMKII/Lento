@@ -1,8 +1,9 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { fold, type Card } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
 import { useScrollAnchor } from '../../app/scroll';
+import StateView from '../layout/StateView';
 import { cardPx } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
@@ -13,7 +14,7 @@ type Props<T> = {
   card: (x: T) => Card;
   noun: string;
   onopen: (x: T) => void;
-  onplay: (x: T) => void;
+  onplay: (x: T) => unknown;
   onmenu?: (x: T, px: number, py: number, owner: string) => void;
   query?: string;
   anchored?: boolean;
@@ -26,6 +27,8 @@ const UNDER_TOPBAR = 48;
 export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu, query = '', anchored = false }: Props<T>) {
   const app = useAppStore();
   const owner = useApp((s) => s.menu?.owner);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
   const px = cardPx();
 
   const cards = useMemo(
@@ -94,17 +97,45 @@ export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu,
 
   const rows = virtualizer.getVirtualItems();
   const total = virtualizer.getTotalSize();
+  const first = (rows[0]?.index ?? 0) * cols;
+  const last = Math.min(shown.length, ((rows.at(-1)?.index ?? 0) + 1) * cols) - 1;
+  const seen = (rows.find((r) => r.start >= (virtualizer.scrollOffset ?? 0) + UNDER_TOPBAR) ?? rows[0])?.index ?? 0;
+  const tabStop = focused != null && focused >= first && focused <= last ? focused : seen * cols;
+
+  const keys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const from = Number((e.target as Element).closest('.card')?.getAttribute('data-at') ?? -1);
+
+    const steps: Record<string, number> = {
+      ArrowLeft: from - 1,
+      ArrowRight: from + 1,
+      ArrowUp: from - cols,
+      ArrowDown: from + cols,
+      Home: 0,
+      End: shown.length - 1,
+    };
+
+    const to = steps[e.key];
+
+    if (from < 0 || to == null || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (to < 0 || to >= shown.length) return;
+    const box = e.currentTarget;
+
+    virtualizer.scrollToIndex(Math.floor(to / cols));
+    requestAnimationFrame(() => box.querySelector<HTMLElement>(`[data-at="${to}"]`)?.focus({ preventScroll: true }));
+  };
 
   return (
     <>
-      <p className="grid-empty" role="status">
-        {shown.length ? '' : `No ${noun} match “${query.trim()}”`}
-      </p>
+      <div className="grid-empty" role="status">
+        {shown.length ? null : <StateView line={`No ${noun} match “${query.trim()}”`} detail="Try a shorter or different filter." />}
+      </div>
       {shown.length > 0 && (
-        <div className="grid" ref={ref}>
+        <div className="grid" ref={ref} onKeyDown={keys}>
           {rows.map((row, k) => (
             <ul key={row.key} data-index={row.index} ref={virtualizer.measureElement} style={spaced(rows, k, total, margin, GAP)} {...keep.track(row.index)}>
-              {shown.slice(row.index * cols, (row.index + 1) * cols).map(({ x, c }) => {
+              {shown.slice(row.index * cols, (row.index + 1) * cols).map(({ x, c }, j) => {
+                const at = row.index * cols + j;
                 const key = `card:${c.key}`;
                 const open = owner === key;
 
@@ -113,6 +144,9 @@ export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu,
                     <button
                       type="button"
                       className={c.round ? 'card round' : 'card'}
+                      data-at={at}
+                      tabIndex={at === tabStop ? 0 : -1}
+                      onFocus={() => setFocused(at)}
                       onClick={() => onopen(x)}
                       onContextMenu={(e) => {
                         if (!onmenu) return;
@@ -134,7 +168,9 @@ export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu,
                       <button
                         type="button"
                         className="icon-btn card-more"
+                        tabIndex={-1}
                         aria-label={`More options for ${c.title}`}
+                        title="More options"
                         aria-haspopup="menu"
                         aria-expanded={open}
                         onClick={(e) => {
@@ -147,7 +183,20 @@ export default function CardGrid<T>({ items, card, noun, onopen, onplay, onmenu,
                         <Icon name="more" />
                       </button>
                     )}
-                    <button type="button" className="card-play" aria-label={`Play ${c.title}`} onClick={() => onplay(x)}>
+                    <button
+                      type="button"
+                      className="card-play"
+                      tabIndex={-1}
+                      aria-label={`Play ${c.title}`}
+                      aria-busy={busy === key}
+                      onClick={() => {
+                        const started = onplay(x);
+
+                        if (!(started instanceof Promise)) return;
+                        setBusy(key);
+                        void started.finally(() => setBusy((b) => (b === key ? null : b)));
+                      }}
+                    >
                       <Icon name="play" />
                     </button>
                   </li>

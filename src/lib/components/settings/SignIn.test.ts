@@ -47,6 +47,34 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('SignIn', () => {
+  it('keeps keyboard focus on the button when opening Plex fails', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => (cmd === 'signin_start' ? Promise.reject(new Error('offline')) : Promise.resolve(null)));
+    render(createElement(SignIn, { onsave, onstart }));
+    const button = screen.getByRole('button', { name: 'Sign in with Plex' });
+
+    button.focus();
+    fireEvent.click(button);
+    await wait(0);
+    expect(screen.getByRole('alert').textContent).toContain('offline');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sign in with Plex' }));
+  });
+
+  it('shows it is opening Plex and takes no second click until the browser opens', async () => {
+    let open: (v: unknown) => void = () => {};
+
+    vi.mocked(invoke).mockImplementation((cmd: string) => (cmd === 'signin_start' ? new Promise((done) => (open = done)) : Promise.resolve(null)));
+    render(createElement(SignIn, { onsave, onstart }));
+    click('Sign in with Plex');
+    await wait(0);
+    const busy = screen.getByRole<HTMLButtonElement>('button', { name: 'Opening Plex…' });
+
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(busy);
+    expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === 'signin_start')).toHaveLength(1);
+    await act(async () => open({ id: 1, code: 'ab', url: 'https://app.plex.tv/auth#ab' }));
+    expect(screen.getByRole('status').textContent).toBe('Waiting for you to sign in in your browser…');
+  });
+
   it('waits for the browser and shows the address', async () => {
     await begin();
 

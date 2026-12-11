@@ -17,14 +17,13 @@ export function useScrollAnchor(registration: Anchor | null) {
   }, [slotRef, registration]);
 }
 
-export function anchorOf(main: HTMLElement, gridQuery: string, list: Anchor | null) {
+export function anchorOf(main: HTMLElement, list: Anchor | null) {
   if (!main.scrollTop) return 0;
-  if (gridQuery.trim()) return -1;
 
   return list?.anchor() ?? 0;
 }
 
-export function scrollToAnchor(main: HTMLElement, anchor: number, list: Anchor | null) {
+export function scrollToAnchor(main: HTMLElement, anchor: number, list: Anchor | null, px = 0) {
   if (anchor > 0 && list) list.scrollTo(anchor);
-  else main.scrollTop = 0;
+  else main.scrollTop = anchor === 0 ? px : 0;
 }

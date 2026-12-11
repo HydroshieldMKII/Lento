@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { act, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import DebugLogs from './DebugLogs';
 
 let lines: { at: number; text: string }[];
@@ -43,6 +43,28 @@ describe('DebugLogs', () => {
     await tick(1000);
 
     expect(box().scrollTop).toBe(100);
+  });
+
+  it('copies on the first press, even where the async clipboard is refused, then goes back to Copy', async () => {
+    const copied: string[] = [];
+
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('not allowed')) }, configurable: true });
+
+    document.execCommand = vi.fn(() => {
+      copied.push(document.querySelector('textarea')?.value ?? '');
+
+      return true;
+    });
+
+    onTestFinished(() => void Reflect.deleteProperty(document, 'execCommand'));
+    render(createElement(DebugLogs));
+    await tick(0);
+    act(() => screen.getByRole('button', { name: 'Copy' }).click());
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    expect(copied[0]).toContain('converting 48000 Hz to 44100 Hz');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copied' }));
+    await tick(1600);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
   });
 
   it('says when nothing was logged and disables Copy', async () => {

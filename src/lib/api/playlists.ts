@@ -9,6 +9,8 @@ export const addToPlaylist = async (cfg: Cfg, p: Playlist, tracks: Track[]) =>
 export const createPlaylist = async (cfg: Cfg, title: string, tracks: Track[]) =>
   api(cfg, `/playlists?type=audio&smart=0&title=${q(title)}&uri=${await itemsUri(cfg, tracks)}`, 'POST');
 export const removeFromPlaylist = (cfg: Cfg, p: Playlist, t: Track) => api(cfg, `/playlists/${q(p.ratingKey)}/items/${t.playlistItemID}`, 'DELETE');
+export const movePlaylistItem = (cfg: Cfg, p: Playlist, item: number, after?: number) =>
+  api(cfg, `/playlists/${q(p.ratingKey)}/items/${item}/move${after == null ? '' : `?after=${after}`}`, 'PUT');
 export const renamePlaylist = (cfg: Cfg, p: Playlist, title: string) => api(cfg, `/playlists/${q(p.ratingKey)}?title=${q(title)}`, 'PUT');
 export const deletePlaylist = (cfg: Cfg, p: Playlist) => api(cfg, `/playlists/${q(p.ratingKey)}`, 'DELETE');
 

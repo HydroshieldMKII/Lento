@@ -13,9 +13,15 @@ type Info = {
 
 type Device = { id: string; name: string };
 
+const short = (s: string) => {
+  const c = Array.from(new Intl.Segmenter().segment(s), (g) => g.segment);
+
+  return c.length > 40 ? `${c.slice(0, 26).join('')}…${c.slice(-13).join('')}` : s;
+};
+
 export default function AudioInfo() {
   const [info, setInfo] = useState<Info | null>(null);
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useState<Device[] | null>(null);
   const [device, setDevice] = useState(readPref('device'));
   const player = usePlayerStore();
 
@@ -67,12 +73,17 @@ export default function AudioInfo() {
       <h2 id="audio-title">Audio</h2>
       <label className="pref">
         Output device
-        <select className="filter sort-by" value={device} onChange={(e) => pick(e.target.value)}>
+        <select
+          className="filter sort-by"
+          value={device}
+          title={devices?.find((d) => d.id === device)?.name ?? (device ? (devices ? `${device} (unavailable)` : device) : 'System default')}
+          onChange={(e) => pick(e.target.value)}
+        >
           <option value="">System default</option>
-          {device && !devices.some((d) => d.id === device) && <option value={device}>{device} (unavailable)</option>}
-          {devices.map((d) => (
+          {device && !devices?.some((d) => d.id === device) && <option value={device}>{short(devices ? `${device} (unavailable)` : device)}</option>}
+          {devices?.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name}
+              {short(d.name)}
             </option>
           ))}
         </select>

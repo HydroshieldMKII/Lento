@@ -21,11 +21,25 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
   };
 
   const toArtist = (track: Track) => {
-    if (track.grandparentRatingKey) go({ artist: track.grandparentRatingKey, title: track.grandparentTitle });
+    if (track.grandparentRatingKey) go({ artist: track.grandparentRatingKey, title: track.grandparentTitle, thumb: track.grandparentThumb });
   };
 
   const toAlbum = (track: Track) => {
-    if (track.parentRatingKey) go({ album: track.parentRatingKey, title: track.parentTitle });
+    if (!track.parentRatingKey) return;
+    const title = track.parentTitle ?? '';
+
+    go({
+      album: track.parentRatingKey,
+      title,
+      card: {
+        ratingKey: track.parentRatingKey,
+        title,
+        thumb: track.parentThumb,
+        parentRatingKey: track.grandparentRatingKey,
+        parentTitle: track.grandparentTitle,
+        parentThumb: track.grandparentThumb,
+      },
+    });
   };
 
   const playRoute = async (route: TrackRoute) => {
@@ -67,12 +81,14 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
           { label: 'Play next', run: () => enqueue([track], true) },
           { label: 'Add to queue', run: () => enqueue([track], false) },
           { label: 'Add to playlist…', run: () => void editor.askAdd([track]) },
-          ...(track.grandparentRatingKey && !showing({ artist: track.grandparentRatingKey }) ? [{ label: 'Go to artist', run: () => toArtist(track) }] : []),
-          ...(track.parentRatingKey && !showing({ album: track.parentRatingKey }) ? [{ label: 'Go to album', run: () => toAlbum(track) }] : []),
-          ...(inList ? [{ label: 'Remove from this playlist', danger: true, run: () => void editor.removeTrack(inList, track) }] : []),
-          ...(pos != null && pos > 0 ? [{ label: 'Move up', run: () => move(pos, pos - 1) }] : []),
-          ...(pos != null && pos < queueOf(player.getState()).length - 1 ? [{ label: 'Move down', run: () => move(pos, pos + 1) }] : []),
-          ...(pos != null && pos !== player.getState().current ? [{ label: 'Remove from queue', run: () => dequeue(pos) }] : []),
+          ...(track.grandparentRatingKey && !showing({ artist: track.grandparentRatingKey })
+            ? [{ label: 'Go to artist', group: 1, run: () => toArtist(track) }]
+            : []),
+          ...(track.parentRatingKey && !showing({ album: track.parentRatingKey }) ? [{ label: 'Go to album', group: 1, run: () => toAlbum(track) }] : []),
+          ...(pos != null && pos > 0 ? [{ label: 'Move up', group: 2, run: () => move(pos, pos - 1) }] : []),
+          ...(pos != null && pos < queueOf(player.getState()).length - 1 ? [{ label: 'Move down', group: 2, run: () => move(pos, pos + 1) }] : []),
+          ...(inList ? [{ label: 'Remove from this playlist', danger: true, group: 3, run: () => void editor.removeTrack(inList, track) }] : []),
+          ...(pos != null && pos !== player.getState().current ? [{ label: 'Remove from queue', danger: true, group: 3, run: () => dequeue(pos) }] : []),
         ],
       },
     });
@@ -86,25 +102,21 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
         y,
         items: [
           { label: 'Rename…', run: () => app.setState({ ask: { kind: 'rename', p: playlist } }) },
-          { label: 'Delete…', danger: true, run: () => app.setState({ ask: { kind: 'delete', p: playlist } }) },
+          { label: 'Delete…', danger: true, group: 1, run: () => app.setState({ ask: { kind: 'delete', p: playlist } }) },
         ],
       },
     });
 
-  const addAll = async (route: TrackRoute) => {
+  const addAll = (route: TrackRoute) => {
     const cfg = app.getState().cfg;
 
     if (!cfg) return;
 
-    try {
-      void editor.askAdd(await tracksOf(cfg, route));
-    } catch {
-      show(`Could not load ${titleOf(route)}`, 8000);
-    }
+    void editor.askAdd(tracksOf(cfg, route), `Could not load ${titleOf(route)}`);
   };
 
   const albumMenu = (route: TrackRoute, x: number, y: number, owner: string) =>
-    app.setState({ menu: { owner, x, y, items: [{ label: 'Add to playlist…', run: () => void addAll(route) }] } });
+    app.setState({ menu: { owner, x, y, items: [{ label: 'Add to playlist…', run: () => addAll(route) }] } });
 
   return {
     editor,

@@ -184,12 +184,14 @@ describe('scroll anchor', () => {
     const main = document.createElement('main');
     const list = { anchor: () => 7, scrollTo: vi.fn() };
 
-    expect(anchorOf(main, '', list)).toBe(0);
+    expect(anchorOf(main, list)).toBe(0);
     main.scrollTop = 40;
-    expect([anchorOf(main, '', list), anchorOf(main, '', null), anchorOf(main, 'q', list)]).toEqual([7, 0, -1]);
+    expect([anchorOf(main, list), anchorOf(main, null)]).toEqual([7, 0]);
     scrollToAnchor(main, 7, list);
     expect([list.scrollTo.mock.calls, main.scrollTop]).toEqual([[[7]], 40]);
-    scrollToAnchor(main, -1, list);
+    scrollToAnchor(main, 0, list, 300);
+    expect(main.scrollTop).toBe(300);
+    scrollToAnchor(main, -1, list, 300);
     expect(main.scrollTop).toBe(0);
   });
 });

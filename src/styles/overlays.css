@@ -9,7 +9,7 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow);
-  animation: fade var(--quick) ease;
+  animation: fade var(--quick) var(--ease);
 }
 .menu button {
   height: 34px;
@@ -17,6 +17,7 @@
   border-radius: 6px;
   text-align: left;
   font-size: 13px;
+  transition: background-color var(--quick) var(--ease);
 }
 .menu button:hover,
 .menu button:focus-visible {
@@ -25,6 +26,12 @@
 }
 .menu .danger {
   color: var(--danger);
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  border: 0;
+  background: var(--line);
 }
 .dialog {
   width: min(400px, calc(100vw - 32px));
@@ -36,18 +43,27 @@
   box-shadow: var(--shadow);
 }
 .dialog::backdrop {
-  background: rgb(0 0 0 / 0.35);
+  background: light-dark(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.6));
 }
 .dialog[open]::backdrop {
-  animation: fade var(--medium) ease;
+  animation: fade var(--medium) var(--ease);
 }
 .dialog[open] {
   animation: rise var(--medium) var(--ease);
 }
+.dialog {
+  margin-top: 15vh;
+}
+.dialog.closing {
+  animation: sink var(--quick) var(--ease-in) forwards;
+}
+.dialog.closing::backdrop {
+  animation: fade-out var(--quick) var(--ease-in) forwards;
+}
 .dialog h2 {
   margin: 0 0 14px;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
 }
 .dialog-note {
   margin: 0 0 16px;
@@ -60,6 +76,7 @@
   max-height: 240px;
   margin: 0 -8px 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dialog-item {
   flex: none;
@@ -67,6 +84,7 @@
   padding: 0 8px;
   border-radius: 6px;
   text-align: left;
+  transition: background-color var(--quick) var(--ease);
 }
 .dialog-item:hover,
 .dialog-item:focus-visible {
@@ -79,7 +97,7 @@
   display: block;
   margin-bottom: 14px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .notice {
   position: fixed;
@@ -91,16 +109,57 @@
   border-radius: 10px;
   background: var(--text);
   color: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: 13px;
-  font-weight: 550;
-  transform: translateX(-50%);
+  font-weight: 500;
+  transform: translate(-50%, 6px);
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity var(--medium),
+    opacity var(--medium) var(--ease),
+    transform var(--medium) var(--ease),
+    bottom var(--medium) var(--ease),
     visibility var(--medium);
 }
 .notice.shown {
   visibility: visible;
   opacity: 1;
+  transform: translate(-50%, 0);
+}
+.notice .btn {
+  height: 26px;
+  margin: -4px -8px -4px 0;
+  padding: 0 10px;
+  color: var(--bg);
+  font-weight: 600;
+}
+.notice .btn.ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg) 16%, transparent);
+}
+.notice .btn.ghost:active:not(:disabled) {
+  background: color-mix(in srgb, var(--bg) 24%, transparent);
+}
+.notice .btn:focus-visible {
+  outline-color: var(--bg);
+}
+.notice .btn:disabled {
+  opacity: 1;
+}
+body.np-open .notice {
+  bottom: 128px;
+}
+.icon-btn[aria-expanded='true'] {
+  background: var(--hover);
+}
+.card-more[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--surface) 88%, var(--text));
+}
+.dialog-list.loading {
+  min-height: 108px;
+  padding: 0 8px;
+}
+.dialog-list.loading .dialog-note {
+  animation: fade var(--medium) 0.4s backwards;
 }

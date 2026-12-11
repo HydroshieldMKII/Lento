@@ -10,8 +10,7 @@ body.np-open footer {
   z-index: 9;
   overflow: hidden;
   background: var(--bg);
-  animation: fade var(--slow) ease;
-  will-change: transform;
+  animation: fade var(--slow) var(--ease);
 }
 .np-queue .tracks,
 .lyrics {
@@ -54,9 +53,11 @@ body.np-open footer {
   top: 16px;
   right: 16px;
   z-index: 11;
+  animation: fade var(--slow) var(--ease);
 }
 .np-bg.still,
-.np-bg.still ~ .np {
+.np-bg.still ~ .np,
+.np-bg.still ~ .np-close {
   animation: none;
 }
 @keyframes fade-out {
@@ -78,10 +79,10 @@ body.np-open footer {
 }
 .np-bg.closing,
 .np-bg.closing ~ .np-close {
-  animation: fade-out var(--medium) ease forwards;
+  animation: fade-out var(--medium) var(--ease-in) forwards;
 }
 .np-bg.closing ~ .np {
-  animation: sink var(--medium) var(--ease) forwards;
+  animation: sink var(--medium) var(--ease-in) forwards;
 }
 .np-now,
 .np-queue {
@@ -95,17 +96,64 @@ body.np-open footer {
   min-width: 0;
   text-align: center;
 }
-.np-now .art {
+.np-cover {
+  position: relative;
   width: min(100%, 50vh);
-  margin-bottom: 20px;
+  aspect-ratio: 1;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
   border-radius: 12px;
+  background: none;
+}
+.np-cover:hover:not(:active) > :is(.art, .pulse) {
+  filter: brightness(1.08);
+}
+.np-cover:active > :is(.art, .pulse) {
+  scale: 0.985;
+}
+.np-cover > :is(.art, .pulse) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   box-shadow: var(--shadow);
+  transition:
+    opacity var(--cross) var(--ease),
+    transform var(--cross) var(--ease),
+    filter var(--quick) var(--ease),
+    scale var(--quick) var(--ease);
+}
+.np-cover > .pulse {
+  background: #08060e;
+  animation: pulse-in var(--cross) var(--ease);
+}
+.np-cover.on > .art,
+.np-cover:not(.on) > .pulse {
+  opacity: 0;
+}
+.np-cover.on > .art {
+  transform: scale(0.9);
+}
+.np-cover:not(.on) > .pulse {
+  transform: scale(0.96);
+}
+.np-cover:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@keyframes pulse-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 .np-now h2 {
   margin: 0;
   max-width: 100%;
   font-size: clamp(24px, 2.6vh, 34px);
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -137,13 +185,21 @@ body.np-open footer {
   color: var(--muted);
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  cursor: pointer;
+  text-decoration: underline 2px transparent;
+  text-underline-offset: 6px;
+  transition:
+    color var(--quick) var(--ease),
+    text-decoration-color var(--quick) var(--ease);
+}
+.np-tabs button:hover {
+  color: var(--text);
 }
 .np-tabs button[aria-pressed='true'] {
   color: var(--text);
+  text-decoration-color: var(--accent);
 }
 .lyrics {
   position: absolute;
@@ -154,11 +210,16 @@ body.np-open footer {
   list-style: none;
   font-size: clamp(20px, min(2.1vw, 2.8vh), 40px);
   font-weight: 700;
+  overscroll-behavior: contain;
   line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--text);
   scrollbar-width: none;
   mask-image: linear-gradient(#000 82%, transparent);
+}
+body.keys .lyrics:not(.timed):focus-visible {
+  outline-offset: -2px;
+  mask-image: none;
 }
 .lyrics.timed {
   mask-image: linear-gradient(transparent, #000 14%, #000 78%, transparent);
@@ -189,24 +250,36 @@ body.np-open footer {
   transform: scale(0.95);
   transform-origin: left center;
   transition: var(--follow) var(--ease);
-  transition-property: opacity, text-shadow, transform;
+  transition-property: opacity, transform;
 }
 .lyrics.timed li[aria-current='true'] {
   opacity: 1;
+  color: inherit;
+  text-shadow: none;
   transform: scale(1);
 }
 .lyrics.timed.browsing li {
-  text-shadow: 0 0 0 var(--text);
+  color: inherit;
+  text-shadow: none;
   opacity: 0.65;
+}
+.lyrics.timed li:not([aria-current='true']):has(> button:hover) {
+  opacity: 0.65;
+}
+body.keys .lyrics.timed li:not([aria-current='true']):has(> button:focus-visible) {
+  opacity: 0.65;
+  color: inherit;
+  text-shadow: none;
 }
 .lyrics.timed.browsing li[aria-current='true'] {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .lyrics.timed li {
-    transition: none;
+    transition: opacity var(--medium) var(--ease);
     color: inherit;
     text-shadow: none;
+    transform: none;
   }
 }
 .lyrics li button {
@@ -221,8 +294,7 @@ body.np-open footer {
   font: inherit;
   text-shadow: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: background-color var(--quick);
+  transition: background-color var(--quick) var(--ease);
 }
 .lyrics li button:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
@@ -235,7 +307,7 @@ body.np-open footer {
   transform-origin: left center;
   transition:
     opacity calc(var(--slow) / 2) linear calc(var(--slow) / 2),
-    transform var(--slow) cubic-bezier(0.36, 0, 0.66, -1);
+    transform var(--slow) var(--ease-in);
 }
 .lyrics .dots.gone {
   opacity: 0;
@@ -251,24 +323,27 @@ body.np-open footer {
 }
 .lyrics-note {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
+  height: 100%;
   color: var(--muted);
   font-size: 15px;
+  font-weight: 500;
 }
-.lyrics-note.wait {
-  animation: fade var(--medium) 0.4s backwards;
+.lyrics-note > span {
+  animation: fade var(--medium) var(--ease);
 }
-@media (prefers-reduced-motion: reduce) {
-  .lyrics-note.wait {
-    animation: fade 0s 0.4s backwards !important;
-  }
+.lyrics-note.wait > span {
+  animation-delay: 0.4s;
+  animation-fill-mode: backwards;
 }
 .np-queue .tracks {
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  padding-bottom: 24px;
+  overscroll-behavior: contain;
+  padding-bottom: 48px;
   mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
 }
 .np .row,
@@ -306,11 +381,11 @@ body.np-open footer {
   padding: 12px 8px 8px;
   border-left: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: -12px 0 24px -16px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5));
   animation: slide var(--medium) var(--ease);
 }
 .queue-panel.closing {
-  animation: slide-out var(--medium) var(--ease) forwards;
+  animation: slide-out var(--quick) var(--ease-in) forwards;
 }
 .queue-head {
   display: flex;
@@ -320,16 +395,19 @@ body.np-open footer {
 }
 .queue-head h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
 }
 .queue-panel .tracks {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 32px;
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
 }
 .np li[aria-current='true'] .t {
   color: var(--text);
-  font-weight: 650;
+  font-weight: 600;
 }
 body.now-playing footer {
   position: relative;
@@ -337,22 +415,38 @@ body.now-playing footer {
 }
 body.np-open footer {
   transform: translateY(-28px);
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr) minmax(0, 1fr);
   background: transparent;
   border-top-color: transparent;
 }
 footer .now,
 #np-open,
 #queue-btn {
-  transition: opacity var(--medium) ease;
+  transition: opacity var(--medium) var(--ease);
 }
 body.np-open :is(footer .now, #np-open, #queue-btn) {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity var(--medium) ease,
+    opacity var(--medium) var(--ease),
     visibility 0s var(--medium);
 }
 #queue-btn[aria-pressed='true'] {
   color: var(--accent);
+}
+
+.swap {
+  animation: fade var(--slow) var(--ease);
+}
+.np-cover {
+  transform-origin: top left;
+}
+.np-queue > :is(.tracks, .lyrics:not(.lyrics-note)) {
+  animation: fade var(--medium) var(--ease);
+}
+.lyrics li button:active {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.np-tabs button:active {
+  color: var(--text);
+  text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent);
 }

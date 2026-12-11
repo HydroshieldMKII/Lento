@@ -73,7 +73,10 @@ export async function loadArtist(cfg: Cfg, id: string): Promise<Loaded> {
   };
 }
 
-const albumHead = (a: Album) => ({ cover: a.thumb, albumArtist: a.parentRatingKey ? { id: a.parentRatingKey, title: a.parentTitle ?? '' } : undefined });
+const albumHead = (a: Album) => ({
+  cover: a.thumb,
+  albumArtist: a.parentRatingKey ? { id: a.parentRatingKey, title: a.parentTitle ?? '', thumb: a.parentThumb } : undefined,
+});
 
 export const albumPlaceholder = (a: Album): Loaded => ({
   ...trackView(a.title, [], 'album'),

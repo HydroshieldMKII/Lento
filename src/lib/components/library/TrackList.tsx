@@ -1,9 +1,9 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { added, time, trackArt, type Sort, type SortKey, type Track } from '../../api';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { added, quality, time, trackArt, type Sort, type SortKey, type Track } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
 import { useScrollAnchor } from '../../app/scroll';
-import { glide, reduced } from '../../ui';
+import { glide, reduced, scrolls } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import { useReorder } from './reorder';
@@ -28,7 +28,6 @@ type Props = {
 
 const H = 52;
 const UNDER_HEADER = 88;
-const still = reduced();
 
 function playingRow(tracks: Track[], currentKey: string | null, currentIndex: number | null) {
   if (currentIndex != null && tracks[currentIndex]?.ratingKey === currentKey) return currentIndex;
@@ -55,6 +54,8 @@ function TrackList({
 }: Props) {
   const app = useAppStore();
   const owner = useApp((s) => s.menu?.owner);
+  const showQuality = useApp((s) => s.quality);
+  const [tabRow, setTabRow] = useState<number | null>(null);
   const at = playingRow(tracks, currentKey, currentIndex);
   const n = tracks.length;
 
@@ -66,6 +67,8 @@ function TrackList({
   const reorder = useReorder(n, H, onmove);
   const { drag } = reorder;
 
+  const padStart = scope === 'queue' ? 0 : onsort ? UNDER_HEADER : 48;
+
   const virtualizer = useVirtualizer({
     ...sizing,
     count: n,
@@ -73,6 +76,8 @@ function TrackList({
     estimateSize: () => H,
     overscan: 10,
     scrollMargin: margin,
+    scrollPaddingStart: padStart,
+    scrollPaddingEnd: scope === 'queue' ? 48 : 0,
     rangeExtractor: keep.extract,
     initialOffset: follow ? Math.max(0, at - 1) * H : 0,
   });
@@ -101,15 +106,35 @@ function TrackList({
     wanted.current = null;
   }, [measured, virtualizer]);
 
+  const before = useRef({ tracks, sort });
+
+  useLayoutEffect(() => {
+    const { tracks: prev, sort: sorted } = before.current;
+    const el = list.current;
+
+    before.current = { tracks, sort };
+    if (!anchored || !el || prev === tracks || sorted !== sort || prev.length < 2) return;
+    const k = tracks.findIndex((t, i) => t.ratingKey === prev[0]?.ratingKey && tracks[i + 1]?.ratingKey === prev[1]?.ratingKey);
+    const scroller = scrollerOf(el);
+
+    if (k > 0 && scroller.scrollTop > 0) scroller.scrollTop += k * H;
+  }, [tracks, sort, anchored, list]);
+
   const first = useRef(true);
   const stop = useRef(() => {});
+  const heldUntil = useRef(0);
+
+  const hold = () => {
+    stop.current();
+    if (follow) heldUntil.current = Date.now() + 4000;
+  };
 
   useEffect(() => {
     const el = list.current;
 
-    if (!follow || !el || el.classList.contains('reordering')) return;
+    if (!follow || !el || el.classList.contains('reordering') || Date.now() < heldUntil.current) return;
     const top = Math.max(0, at - 1) * H;
-    const jump = first.current || still || Math.abs(top - el.scrollTop) > el.clientHeight;
+    const jump = first.current || reduced() || Math.abs(top - el.scrollTop) > el.clientHeight;
 
     first.current = false;
     stop.current();
@@ -164,6 +189,22 @@ function TrackList({
 
   const rows = virtualizer.getVirtualItems();
   const total = virtualizer.getTotalSize();
+  const rendered = (i: number | null) => i != null && rows.some((r) => r.index === i);
+  const tabStop = rendered(tabRow) ? tabRow : rendered(at) ? at : (rows.find((r) => r.start >= (virtualizer.scrollOffset ?? 0) + padStart) ?? rows[0])?.index;
+
+  const keys = (e: KeyboardEvent<HTMLOListElement>) => {
+    reorder.list.onKeyDown(e);
+    const from = Number((e.target as Element).closest('li')?.getAttribute('aria-posinset')) - 1;
+    const steps: Record<string, number> = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: n - 1 };
+    const to = steps[e.key];
+
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || to == null || from < 0 || to < 0 || to >= n) return;
+    e.preventDefault();
+    const box = e.currentTarget;
+
+    virtualizer.scrollToIndex(to);
+    requestAnimationFrame(() => box.querySelector<HTMLElement>(`[aria-posinset="${to + 1}"] .row`)?.focus({ preventScroll: true }));
+  };
 
   return (
     <>
@@ -178,7 +219,17 @@ function TrackList({
           {column('duration', 'Duration', 'dur')}
         </div>
       )}
-      <ol className={drag ? 'tracks reordering' : 'tracks'} ref={ref} onWheel={() => stop.current()} {...reorder.list}>
+      <ol
+        className={['tracks', drag && 'reordering', !onsort && 'no-added'].filter(Boolean).join(' ')}
+        ref={ref}
+        onWheel={hold}
+        onPointerDownCapture={hold}
+        onKeyDownCapture={(e) => {
+          if (scrolls(e)) hold();
+        }}
+        {...reorder.list}
+        onKeyDown={keys}
+      >
         {rows.map((row, k) => {
           const i = row.index;
           const t = tracks[i];
@@ -196,6 +247,7 @@ function TrackList({
 
           const toArtist = onartist && t.grandparentRatingKey && t.grandparentRatingKey !== here?.artist;
           const toAlbum = onalbum && t.parentRatingKey && t.parentRatingKey !== here?.album;
+          const label = showQuality ? quality(t) : '';
 
           return (
             <li
@@ -207,7 +259,14 @@ function TrackList({
               style={spaced(rows, k, total, margin)}
               {...keep.track(i)}
             >
-              <button type="button" className="row" onClick={() => onplay(i)} onContextMenu={(e) => menuAt(e, i)}>
+              <button
+                type="button"
+                className="row"
+                tabIndex={i === tabStop ? 0 : -1}
+                onFocus={() => setTabRow(i)}
+                onClick={() => onplay(i)}
+                onContextMenu={(e) => menuAt(e, i)}
+              >
                 <span className="lead">
                   <span className="num">{i + 1}</span>
                   <Icon name="play" className="hover-play" />
@@ -217,13 +276,16 @@ function TrackList({
                     <i></i>
                   </span>
                 </span>
-                <Art path={trackArt(t)} px={104} />
+                <Art key={t.ratingKey} path={trackArt(t)} px={104} />
                 <span className="meta">
                   <span className="t" title={t.title}>
                     {t.title ?? ''}
                   </span>
-                  <span className={toArtist ? 'a go' : 'a'} title={t.grandparentTitle} onClick={toArtist ? (e) => go(e, () => onartist(t)) : undefined}>
-                    {t.grandparentTitle ?? ''}
+                  <span className="sub">
+                    <span className={toArtist ? 'a go' : 'a'} title={t.grandparentTitle} onClick={toArtist ? (e) => go(e, () => onartist(t)) : undefined}>
+                      {t.grandparentTitle ?? ''}
+                    </span>
+                    {label && <span className="q">{label}</span>}
                   </span>
                 </span>
                 <span className={toAlbum ? 'album go' : 'album'} title={t.parentTitle} onClick={toAlbum ? (e) => go(e, () => onalbum(t)) : undefined}>
@@ -240,7 +302,13 @@ function TrackList({
                   aria-label={`More options for ${t.title ?? 'this track'}`}
                   aria-haspopup="menu"
                   aria-expanded={open}
-                  onClick={(e) => (open ? app.getState().closeMenu() : menuAt(e, i))}
+                  title="More options"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+
+                    if (open) app.getState().closeMenu();
+                    else onmenu(i, r.left, r.bottom + 4, `${scope}:${i}`);
+                  }}
                 >
                   <Icon name="more" />
                 </button>

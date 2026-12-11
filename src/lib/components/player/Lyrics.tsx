@@ -2,13 +2,12 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { loadLyrics, type Lyrics as Text, type Track } from '../../api';
 import { useShared } from '../../app/context';
-import { glide, reduced } from '../../ui';
+import { glide, reduced, scrolls } from '../../ui';
 
 type Props = { track: Track; position: number; onseek: (at: number) => void };
 
 type Line = Text['lines'][number];
 
-const still = reduced();
 const GAP = 5;
 
 function withIntro(lyrics: Text | null): Line[] {
@@ -54,6 +53,9 @@ export default function Lyrics({ track, position, onseek }: Props) {
   const stop = useRef(() => {});
   const placed = useRef(false);
   const [held, setHeld] = useState(0);
+  const [focused, setFocused] = useState<number | null>(null);
+  const seekable = lines.flatMap((x, i) => (lyrics?.timed && x.at != null && x.text ? [i] : []));
+  const tabStop = focused != null && seekable.includes(focused) ? focused : (seekable.find((i) => i >= now) ?? seekable[0]);
 
   const hold = () => {
     stop.current();
@@ -92,7 +94,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
 
     stop.current();
 
-    if (still || !placed.current || Math.abs(to - from) < 1) {
+    if (reduced() || !placed.current || Math.abs(to - from) < 1) {
       list.scrollTop = to;
       placed.current = true;
 
@@ -107,10 +109,22 @@ export default function Lyrics({ track, position, onseek }: Props) {
       <ol
         className={lyrics.timed ? 'lyrics timed' : 'lyrics'}
         ref={listRef}
+        tabIndex={lyrics.timed ? undefined : 0}
         onWheel={hold}
         onTouchMove={hold}
-        onPointerDown={hold}
-        onKeyDown={hold}
+        onPointerDown={(e) => {
+          if (!(e.target as Element).closest('button')) hold();
+        }}
+        onKeyDown={(e) => {
+          if (scrolls(e) && e.key !== 'Tab') hold();
+          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+          const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('li > button')];
+          const i = all.indexOf(e.target as HTMLButtonElement);
+
+          if (i < 0) return;
+          e.preventDefault();
+          all[Math.min(all.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+        }}
         aria-label="Lyrics"
       >
         {lines.map((l, i) => {
@@ -131,7 +145,7 @@ export default function Lyrics({ track, position, onseek }: Props) {
                   ))}
                 </span>
               ) : lyrics.timed && l.at != null && l.text ? (
-                <button type="button" onClick={() => seek(l.at ?? 0)}>
+                <button type="button" tabIndex={i === tabStop ? 0 : -1} onFocus={() => setFocused(i)} onClick={() => seek(l.at ?? 0)}>
                   {l.text}
                 </button>
               ) : (
@@ -146,16 +160,18 @@ export default function Lyrics({ track, position, onseek }: Props) {
 
   return (
     <div className={phase === 'loading' ? 'lyrics lyrics-note wait' : 'lyrics lyrics-note'} role="status">
-      {phase === 'loading' && 'Loading lyrics…'}
-      {phase === 'failed' && (
-        <>
-          Could not load lyrics{' '}
-          <button type="button" className="link" onClick={() => void query.refetch()}>
-            Retry
-          </button>
-        </>
-      )}
-      {phase === 'ready' && 'No lyrics for this track'}
+      <span key={phase}>
+        {phase === 'loading' && 'Loading lyrics…'}
+        {phase === 'failed' && (
+          <>
+            Could not load lyrics{' '}
+            <button type="button" className="link" onClick={() => void query.refetch()}>
+              Retry
+            </button>
+          </>
+        )}
+        {phase === 'ready' && 'No lyrics for this track'}
+      </span>
     </div>
   );
 }

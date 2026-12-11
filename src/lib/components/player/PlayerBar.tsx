@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { byline, time, trackArt, type Repeat, type Track } from '../../api';
+import { MOD, ms } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import { useApp, useAppStore } from '../../app/provider';
@@ -119,6 +120,7 @@ export default function PlayerBar(props: Props) {
   const paused = !track || isPaused;
   const title = track ? (track.title ?? '') : error || 'Not playing';
   const level = muted ? 0 : volume;
+  const wheel = useRef(0);
 
   const toggleRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
@@ -149,9 +151,9 @@ export default function PlayerBar(props: Props) {
     <footer aria-label="Player">
       <div className="now">
         <button type="button" className="art-btn" aria-label="Open now playing" title="Now playing" disabled={!track} onClick={onnow}>
-          <Art id="player-art" path={track ? trackArt(track) : undefined} px={104} fade={300} />
+          <Art id="player-art" path={track ? trackArt(track) : undefined} px={104} fade={ms('--slow', 300)} />
         </button>
-        <div className="meta">
+        <div className="meta swap" key={track?.ratingKey ?? 'none'}>
           <span className="t" id="title" title={title}>
             {title}
           </span>
@@ -186,7 +188,7 @@ export default function PlayerBar(props: Props) {
           >
             <Icon name="shuffle" />
           </button>
-          <button type="button" className="icon-btn" id="prev" aria-label="Previous" title="Previous (Ctrl+←)" disabled={!track} onClick={onprev}>
+          <button type="button" className="icon-btn" id="prev" aria-label="Previous" title={`Previous (${MOD}+←)`} disabled={!track} onClick={onprev}>
             <Icon name="prev" />
           </button>
           <button
@@ -208,7 +210,7 @@ export default function PlayerBar(props: Props) {
             id="next"
             ref={nextRef}
             aria-label="Next"
-            title="Next (Ctrl+→)"
+            title={`Next (${MOD}+→)`}
             disabled={!track || !hasNext}
             onClick={onnext}
           >
@@ -256,11 +258,11 @@ export default function PlayerBar(props: Props) {
           type="button"
           className="icon-btn"
           id="mute"
-          aria-label={muted ? 'Unmute' : 'Mute'}
-          title={muted ? 'Unmute (M)' : 'Mute (M)'}
+          aria-label={level === 0 ? 'Unmute' : 'Mute'}
+          title={level === 0 ? 'Unmute (M)' : 'Mute (M)'}
           onClick={toggleMute}
         >
-          {muted ? <Icon name="muted" /> : <Icon name="volume" />}
+          {level === 0 ? <Icon name="muted" /> : <Icon name="volume" />}
         </button>
         <input
           id="vol"
@@ -269,8 +271,16 @@ export default function PlayerBar(props: Props) {
           max="100"
           value={level}
           aria-label="Volume"
+          title={`Volume ${level}% (${MOD}+↑/↓)`}
           style={pct(level, 100)}
           onChange={(e) => setVolume(Number(e.target.value))}
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) < 1) return;
+            wheel.current += e.deltaY;
+            if (Math.abs(wheel.current) < 50) return;
+            if (!(muted && wheel.current > 0)) setVolume(level - Math.sign(wheel.current) * 5);
+            wheel.current = 0;
+          }}
         />
       </div>
     </footer>

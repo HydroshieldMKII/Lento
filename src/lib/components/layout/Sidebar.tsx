@@ -1,5 +1,6 @@
 import { LABELS, type Route } from '../../api';
 import { useApp, usePlayer } from '../../app/provider';
+import Art from './Art';
 import Icon, { type Shape } from './Icon';
 
 type Root = keyof typeof LABELS;
@@ -20,6 +21,7 @@ const items: [Root, Shape[]][] = [
 export default function Sidebar({ root, settings, inert, onnav, onsettings, onopen }: Props) {
   const origin = usePlayer((s) => s.origin);
   const here = useApp((s) => ('playlist' in s.route ? s.route.playlist.ratingKey : null));
+  const top = useApp((s) => !('playlist' in s.route || 'artist' in s.route || 'album' in s.route));
 
   return (
     <aside inert={inert}>
@@ -38,7 +40,7 @@ export default function Sidebar({ root, settings, inert, onnav, onsettings, onop
             className="nav"
             aria-label={LABELS[key]}
             title={key === 'search' ? 'Search (/)' : LABELS[key]}
-            aria-current={!settings && root === key ? 'page' : undefined}
+            aria-current={settings || root !== key ? undefined : top ? 'page' : 'true'}
             onClick={() => onnav(key)}
           >
             <Icon shapes={icon} />
@@ -60,6 +62,7 @@ export default function Sidebar({ root, settings, inert, onnav, onsettings, onop
             onClick={() => onopen({ playlist: origin })}
           >
             <Icon shapes={list} />
+            <Art path={origin.composite} px={104} />
             <span className="label">{origin.title}</span>
           </button>
         </nav>

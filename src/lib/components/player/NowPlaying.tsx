@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readPref, writePref, type Panel } from '../../prefs';
 import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
 import { useBodyClass } from '../../hooks/useBodyClass';
-import { reduced } from '../../ui';
+import { useLevels } from '../../hooks/useLevels';
+import { useLinger } from '../../hooks/useLinger';
+import { useVisible } from '../../hooks/useVisible';
+import { easing, ms, reduced } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import TrackList from '../library/TrackList';
 import Lyrics from './Lyrics';
+import Pulse from './Pulse';
 import type { QueueProps } from './Queue';
 import TrackLink from './TrackLink';
 
@@ -70,7 +74,7 @@ function useBackdrop(art: string | undefined) {
 
     const show = (next: HTMLCanvasElement | null) => {
       if (stale) return;
-      const fade = soft.current && next && !reduced() && backdrop.width > 0 && backdrop.height > 0 ? over.current : null;
+      const fade = soft.current && next && backdrop.width > 0 && backdrop.height > 0 ? over.current : null;
 
       if (fade) {
         if (fading.current?.playState === 'running') {
@@ -92,7 +96,7 @@ function useBackdrop(art: string | undefined) {
 
       soft.current = next;
       repaint();
-      if (fade) fading.current = fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease' });
+      if (fade) fading.current = fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms('--slow', 300), easing: easing('--ease') });
     };
 
     addEventListener('resize', onResize);
@@ -118,6 +122,35 @@ function useBackdrop(art: string | undefined) {
   }, [served, art]);
 
   return { backdrop: ref, over };
+}
+
+function Cover({ art }: { art: string | undefined }) {
+  const { served } = useShared();
+  const [open, setOpen] = useState(() => readPref('np-visual'));
+  const [style] = useState(() => readPref('np-style'));
+  const [detail] = useState(() => readPref('np-detail'));
+  const kept = useLinger(open, ms('--cross', 450));
+  const visible = useVisible();
+  const levels = useLevels(open && visible);
+
+  const toggle = () => {
+    setOpen(!open);
+    writePref('np-visual', !open);
+  };
+
+  return (
+    <button
+      type="button"
+      className={open ? 'np-cover on' : 'np-cover'}
+      aria-pressed={open}
+      aria-label="Beat visual"
+      title={open ? 'Show album cover' : 'Show beat visual'}
+      onClick={toggle}
+    >
+      <Art path={art} px={640} fade={ms('--slow', 300)} />
+      {kept && <Pulse src={served && art ? coverSrc(served, art, 640) : undefined} levels={levels} mode={style} detail={detail} active={open && visible} />}
+    </button>
+  );
 }
 
 export default function NowPlaying({
@@ -146,10 +179,31 @@ export default function NowPlaying({
   const art = trackArt(track);
   const { backdrop, over } = useBackdrop(art);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const nowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
+
+  useLayoutEffect(() => {
+    const cover = nowRef.current?.querySelector<HTMLElement>(':scope > .np-cover');
+    const small = document.getElementById('player-art')?.getBoundingClientRect();
+
+    if (still || reduced() || !cover || !small?.width) return;
+    const big = cover.getBoundingClientRect();
+
+    if (!big.width) return;
+    const footer = document.querySelector('footer');
+    const lift = closing && footer ? new DOMMatrix(getComputedStyle(footer).transform).m42 : 0;
+    const from = `translate(${small.left - big.left}px, ${small.top - lift - big.top}px) scale(${small.width / big.width})`;
+    const frames = closing ? [{ transform: 'none' }, { transform: from }] : [{ transform: from }, { transform: 'none' }];
+
+    cover.animate(frames, {
+      duration: closing ? ms('--medium', 200) : ms('--slow', 300),
+      easing: easing(closing ? '--ease-in' : '--ease'),
+      fill: 'forwards',
+    });
+  }, [closing, still]);
 
   useBodyClass('now-playing', true);
 
@@ -159,14 +213,16 @@ export default function NowPlaying({
         <canvas ref={backdrop}></canvas>
         <canvas className="np-over" ref={over}></canvas>
       </div>
-      <button type="button" className="icon-btn np-close" aria-label="Close now playing" ref={closeRef} inert={closing} onClick={onclose}>
-        <Icon name="close" />
+      <button type="button" className="icon-btn np-close" aria-label="Close now playing" title="Close (Esc)" ref={closeRef} inert={closing} onClick={onclose}>
+        <Icon name="down" />
       </button>
       <section className="np" aria-label="Now playing" inert={closing}>
-        <div className="np-now">
-          <Art path={art} px={640} fade={300} />
-          <h2>{track.title ?? ''}</h2>
-          <p className="by">
+        <div className="np-now" ref={nowRef}>
+          <Cover art={art} />
+          <h2 key={`t${track.ratingKey}`} className="swap">
+            {track.title ?? ''}
+          </h2>
+          <p className="by swap" key={`b${track.ratingKey}`}>
             <TrackLink text={track.grandparentTitle} track={track} go={track.grandparentRatingKey ? onartist : undefined} />
             {track.grandparentTitle && track.parentTitle && (
               <span className="quiet" aria-hidden="true">

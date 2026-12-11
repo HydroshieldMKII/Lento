@@ -44,6 +44,7 @@ export type Album = {
   titleSort?: string;
   parentTitle?: string;
   parentRatingKey?: string;
+  parentThumb?: string;
   year?: number;
   thumb?: string;
   leafCount?: number;
@@ -54,7 +55,7 @@ export type Route =
   | { view: 'playlists' | 'recent' | 'history' | 'artists' | 'albums' }
   | { search: string }
   | { playlist: Playlist }
-  | { artist: string; title?: string }
+  | { artist: string; title?: string; thumb?: string }
   | { album: string; title?: string; card?: Album };
 export type Card = { key: string; title: string; sub: string; thumb?: string; round?: boolean };
 export type HistoryEntry = { ratingKey: string; type?: string; viewedAt?: number };
@@ -64,7 +65,15 @@ export type Loaded =
   | { title: string; summary: string; kind: 'artists'; items: Artist[]; empty: keyof typeof COPY }
   | { title: string; summary: string; kind: 'albums'; items: Album[]; empty: keyof typeof COPY }
   | { title: string; summary: string; kind: 'artist'; artist: Artist; top: Track[]; releases: Album[]; items: Track[]; empty: keyof typeof COPY }
-  | { title: string; summary: string; kind: 'tracks'; items: Track[]; empty: keyof typeof COPY; cover?: string; albumArtist?: { id: string; title: string } };
+  | {
+      title: string;
+      summary: string;
+      kind: 'tracks';
+      items: Track[];
+      empty: keyof typeof COPY;
+      cover?: string;
+      albumArtist?: { id: string; title: string; thumb?: string };
+    };
 
 type Section = { key: string; type: string };
 type Found = Artist & Album & Track;
