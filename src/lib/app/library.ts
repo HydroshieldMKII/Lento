@@ -64,17 +64,26 @@ export const viewOf = (res: QueryObserverResult<Loaded>, r: Route) => ({
 const storedKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(PREFIX));
 const slim = (x: Loaded): Loaded => (x.kind === 'artists' || x.kind === 'albums' ? ({ ...x, items: x.items.map((i: object) => pick(i, card)) } as Loaded) : x);
 
+const sizes = new Map<string, number>();
+
 function store(key: string, value: Stored) {
-  const others = storedKeys().reduce((n, k) => n + (k === key ? 0 : (localStorage.getItem(k)?.length ?? 0)), 0);
+  const others = [...sizes].reduce((n, [k, size]) => n + (k === key ? 0 : size), 0);
 
   keep(key, JSON.stringify({ ...value, x: slim(value.x) }), BUDGET - others);
+  sizes.set(key, localStorage.getItem(key)?.length ?? 0);
 }
 
 export function persistLibrary(client: QueryClient) {
-  for (const k of storedKeys()) {
-    const v = saved<Stored | null>(k, null);
+  sizes.clear();
 
-    if (v?.x && v.at && v.at <= Date.now()) client.setQueryData(['library', k.slice(PREFIX.length)], v.x, { updatedAt: v.at });
+  for (const k of storedKeys()) {
+    const v = saved<Partial<Stored> | null>(k, null);
+
+    sizes.set(k, localStorage.getItem(k)?.length ?? 0);
+
+    const sane = Array.isArray(v?.x?.items) && typeof v.x.kind === 'string';
+
+    if (v && sane && v.at && v.at <= Date.now()) client.setQueryData(['library', k.slice(PREFIX.length)], v.x, { updatedAt: v.at });
   }
 
   return client.getQueryCache().subscribe((e) => {
@@ -88,4 +97,5 @@ export function persistLibrary(client: QueryClient) {
 export function forgetLibrary(client: QueryClient) {
   client.clear();
   storedKeys().forEach((k) => localStorage.removeItem(k));
+  sizes.clear();
 }

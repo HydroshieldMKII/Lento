@@ -9,7 +9,8 @@ export const DETAILS = ['low', 'medium', 'high'] as const;
 export type Detail = (typeof DETAILS)[number];
 
 const SCALE: Record<Detail, number> = { low: 0.5, medium: 0.75, high: 1 };
-const FPS: Record<Detail, number> = { low: 30, medium: 60, high: Infinity };
+
+export const FPS: Record<Detail, number> = { low: 30, medium: 60, high: Infinity };
 
 export function demoLevels(t: number): Levels {
   const bass = 0.85 * Math.exp(-6 * ((t % 500) / 500));
@@ -133,13 +134,27 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
   let drawn = -Infinity;
   const gap = 1000 / FPS[detail] - 4;
   let active = true;
+  let painted = false;
 
   const fit = () => {
-    const r = canvas.getBoundingClientRect();
-    const n = Math.round(Math.min(r.width, r.height) * Math.min(devicePixelRatio, 2) * SCALE[detail]);
+    const n = Math.round(Math.min(canvas.clientWidth, canvas.clientHeight) * Math.min(devicePixelRatio, 2) * SCALE[detail]);
 
-    if (n && n !== side) side = canvas.width = canvas.height = n;
+    if (n && n !== side) {
+      side = canvas.width = canvas.height = n;
+      redraw();
+    }
   };
+
+  const redraw = () => {
+    if (active) return;
+    drawn = -Infinity;
+    paint(0);
+  };
+
+  const watch = new ResizeObserver(() => fit());
+
+  watch.observe(canvas);
+  fit();
 
   const kick = (k: number, drop: boolean) => {
     punch = 1;
@@ -407,13 +422,25 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
     rings.length = 0;
   };
 
+  const inside = (r: number) => Math.min(1, (side * 0.46 - r) / (side * 0.08));
+
   const draw = (t: number) => {
+    if (!active) {
+      frame = 0;
+
+      return;
+    }
+
     frame = requestAnimationFrame(draw);
-    if (!active || !ctx || t - drawn < gap) return;
+    paint(t);
+  };
+
+  const paint = (t: number) => {
+    if (!ctx || t - drawn < gap) return;
+    painted = true;
     const dt = Math.min(0.05, (t - drawn) / 1000);
 
     drawn = t;
-    fit();
     if (!side) return;
     const lv = read();
     const bass = Math.min(1, lv.bass);
@@ -482,13 +509,14 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
       g.r += g.v * dt;
       g.v *= Math.exp(-dt * 1.6);
       g.life -= dt * 1.15;
+      const room = inside(g.r + g.w);
 
-      if (g.life <= 0) {
+      if (g.life <= 0 || room <= 0) {
         rings.splice(i, 1);
         continue;
       }
 
-      ctx.globalAlpha = g.life * g.life;
+      ctx.globalAlpha = g.life * g.life * room;
       ctx.strokeStyle = g.color;
       ctx.lineWidth = g.w * g.life;
       ctx.beginPath();
@@ -506,7 +534,7 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
       const i = j < half ? j : BARS - 1 - j;
       const v = bars[i] ?? 0;
       const a = j * (TAU / BARS) - TAU / 4 + spin * 0.25;
-      const len = side * (0.008 + v ** 1.5 * 0.19 * (1 + punch * 0.35));
+      const len = Math.min(side * 0.43 - r0, side * (0.008 + v ** 1.5 * 0.19 * (1 + punch * 0.35)));
       const cos = Math.cos(a);
       const sin = Math.sin(a);
 
@@ -551,13 +579,14 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
       s.vx *= Math.exp(-dt * 1.9);
       s.vy *= Math.exp(-dt * 1.9);
       s.life -= dt / s.max;
+      const room = inside(Math.hypot(s.x, s.y));
 
-      if (s.life <= 0) {
+      if (s.life <= 0 || room <= 0) {
         sparks.splice(i, 1);
         continue;
       }
 
-      ctx.globalAlpha = s.life;
+      ctx.globalAlpha = s.life * room;
       ctx.strokeStyle = s.color;
       ctx.lineWidth = s.size * (0.4 + s.life);
       ctx.beginPath();
@@ -619,7 +648,7 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
     setArt: (src) => {
       art = [0, 1, 2].map((ch) => tint(src, 512, ch));
       base = copy(src, 512);
-      soft = copy(copy(src, 12), 48);
+      soft = [24, 48, 96, 192].reduce<HTMLCanvasElement>((c, n) => copy(c, n), copy(src, 12));
 
       try {
         const d = copy(src, dotsN).getContext('2d')?.getImageData(0, 0, dotsN, dotsN).data;
@@ -630,22 +659,33 @@ export function createPulse(canvas: HTMLCanvasElement, read: () => Levels, still
       }
 
       hues = palette(src);
+      redraw();
     },
     clearArt: () => {
       art = [];
       base = soft = null;
       lum.fill(0.5);
       hues = [275, 180];
+      redraw();
     },
     setActive: (on) => {
       active = on;
       drawn = -Infinity;
+
+      if (!on) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        if (!painted) redraw();
+      } else if (!frame) frame = requestAnimationFrame(draw);
     },
     burst: () => {
       fit();
       radius = side * 0.265;
       if (side) kick(1, true);
     },
-    destroy: () => cancelAnimationFrame(frame),
+    destroy: () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+    },
   };
 }

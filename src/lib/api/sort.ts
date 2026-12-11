@@ -25,13 +25,17 @@ export function reorder(order: number[], current: number, listLen: number, on: b
   if (playing === undefined) return { order, current };
   const list = order.filter((i) => i < listLen).sort((a, b) => a - b);
   const before = order.slice(0, current).filter((i) => i >= listLen);
-  const after = order.slice(current + 1).filter((i) => i >= listLen);
+  const rest = order.slice(current + 1);
+  const back = [...rest].reverse().findIndex((i) => i < listLen);
+  const cut = rest.length - Math.max(back, 0);
+  const after = rest.slice(0, cut).filter((i) => i >= listLen);
+  const tail = rest.slice(cut).filter((i) => i >= listLen);
 
   if (on) {
     const pool = playing < listLen ? list : [...list, playing];
     const s = playOrder(pool.length, pool.indexOf(playing), true).flatMap((k) => pool[k] ?? []);
 
-    return { order: [...before, ...s.slice(0, 1), ...after, ...s.slice(1)], current: before.length };
+    return { order: [...before, ...s.slice(0, 1), ...after, ...s.slice(1), ...tail], current: before.length };
   }
 
   const anchor =
@@ -44,7 +48,7 @@ export function reorder(order: number[], current: number, listLen: number, on: b
 
   const head = list.filter((i) => i <= anchor && i !== playing);
 
-  return { order: [...head, ...before, playing, ...after, ...list.filter((i) => i > anchor)], current: head.length + before.length };
+  return { order: [...head, ...before, playing, ...after, ...list.filter((i) => i > anchor), ...tail], current: head.length + before.length };
 }
 
 const sortValue: Record<SortKey, (t: Track) => string | number> = {

@@ -9,7 +9,7 @@ vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()),
 
 const { anchorOf, scrollToAnchor } = await import('./scroll');
 const { createQueryClient, forgetLibrary, libraryQuery, persistLibrary, viewOf } = await import('./library');
-const loaded = { title: 'x' } as Loaded;
+const loaded = { kind: 'artists', title: 'x', items: [] } as unknown as Loaded;
 
 type Shown = { client: QueryClient; observer: QueryObserver<Loaded> | null; route: Route };
 
@@ -147,6 +147,13 @@ describe('library cache', () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it('ignores a stored entry of the wrong shape', async () => {
+    localStorage.setItem('cache:view:artists', JSON.stringify({ x: { kind: 'artists' }, at: 1 }));
+    const n = make();
+
+    expect(n.client.getQueryData(['library', 'view:artists'])).toBeUndefined();
   });
 
   it('keeps an entry in memory when storage is full', async () => {

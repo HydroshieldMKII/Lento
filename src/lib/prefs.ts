@@ -53,6 +53,7 @@ const table = {
   'sort:artists': sort('title'),
   'sort:albums': sort('title'),
   queue: json<Partial<Saved> | null>(null, 2_000_000),
+  current: def<number | null>({ parse: (raw) => (raw === null || !Number.isInteger(Number(raw)) ? null : Number(raw)), format: String }),
   at: def<number>({ parse: json(0).parse, format: String, max: 32 }),
   played: json<Record<string, number>>({}),
   cfg: json<Cfg | null>(null),
@@ -78,10 +79,15 @@ export const readPref = <K extends Key>(key: K): ReturnType<Table[K]['parse']> =
 
 export const writePref = <K extends Key>(key: K, value: Parameters<Table[K]['format']>[0]) => {
   const d = table[key] as Def<typeof value>;
-  const text = d.format(value);
 
-  if (d.max === undefined) localStorage.setItem(key, text);
-  else keep(key, text, d.max);
+  try {
+    const text = d.format(value);
+
+    if (d.max === undefined) localStorage.setItem(key, text);
+    else keep(key, text, d.max);
+  } catch {
+    return;
+  }
 };
 
 export function readCfg(): Cfg | null {

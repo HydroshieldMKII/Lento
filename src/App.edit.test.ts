@@ -1,6 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { nav, row, start } from './test/app';
+import { QueryClient } from '@tanstack/react-query';
+import { cfg, nav, row, start } from './test/app';
+import { createAppStore } from './lib/app/store';
+import { createEditor } from './lib/app/editor';
+import { createPlayerStore } from './lib/player/player';
 import { plexCalls, sent, serve, state, tracks } from './test/plex';
 
 beforeEach(() => serve());
@@ -92,6 +96,21 @@ describe('App editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More options for Record' }));
     fireEvent.click(menuItem('Add to playlist…'));
     await screen.findByText('Could not load your playlists.');
+  });
+
+  it('drops the Undo of a removal once another server is signed in', async () => {
+    const player = createPlayerStore(() => cfg);
+    const store = createAppStore(cfg, player);
+    const editor = createEditor(store, player, new QueryClient());
+    const playlist = { ratingKey: 'p1', title: 'Mix', playlistType: 'audio' };
+
+    await editor.removeTrack(playlist, { ratingKey: '1', title: 'Song 1', playlistItemID: 11 });
+    const undo = store.getState().undo!;
+
+    store.setState({ cfg: { url: 'http://other', token: 't' } });
+    undo();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(plexCalls().filter((c) => String(c.args.url).startsWith('http://other'))).toEqual([]);
   });
 
   it('removes a track from the playlist and reports a failure', async () => {

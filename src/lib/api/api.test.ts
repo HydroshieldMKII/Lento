@@ -4,6 +4,8 @@ import { invoke } from '@tauri-apps/api/core';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => p }));
 import {
   addToPlaylist,
+  movePlaylistItem,
+  removeFromPlaylist,
   albumLine,
   hubsOf,
   popular,
@@ -56,6 +58,20 @@ describe('plex helpers', () => {
     expect(reorder([12, 0, 1, 3], 2, 12, false)).toEqual({ order: [0, 12, 1, 3], current: 2 });
     expect(reorder([0, 1, 12, 2], 2, 12, false)).toEqual({ order: [0, 1, 12, 2], current: 2 });
     expect(reorder([12, 0, 13, 1], 1, 12, true).order.slice(0, 3)).toEqual([12, 0, 13]);
+  });
+
+  it('reorder: a track queued at the end stays last when shuffle changes', () => {
+    const on = reorder([0, 1, 2, 3], 0, 3, true);
+
+    expect([on.order[0], on.order.at(-1)]).toEqual([0, 3]);
+    expect(reorder([0, 2, 1, 3], 0, 3, false)).toEqual({ order: [0, 1, 2, 3], current: 0 });
+  });
+
+  it('reorder: a track queued next stays next when no list track follows the playing one', () => {
+    const on = reorder([0, 1, 2, 3], 2, 3, true);
+
+    expect([on.current, on.order[0], on.order[1]]).toEqual([0, 2, 3]);
+    expect(reorder([0, 1, 2, 3], 2, 3, false)).toEqual({ order: [0, 1, 2, 3], current: 2 });
   });
 
   it('sortTracks', () => {
@@ -218,6 +234,21 @@ describe('musicSections', () => {
     forgetServer();
     await addToPlaylist(cfg, p, [t('9')]);
     expect(inv.mock.calls.filter(([, a]) => (a as { url: string }).url === 'http://s1/')).toHaveLength(2);
+  });
+
+  it('encodes playlist item ids in the request path', async () => {
+    const inv = vi.mocked(invoke);
+
+    inv.mockReset();
+    inv.mockResolvedValue(null);
+    const p = { ratingKey: '1', title: 'p' };
+
+    await removeFromPlaylist(cfg, p, { ratingKey: '9', playlistItemID: '5/x?y' as unknown as number });
+    await movePlaylistItem(cfg, p, '7/x' as unknown as number, 3);
+    const urls = inv.mock.calls.map(([, a]) => (a as { url: string }).url);
+
+    expect(urls[0]).toContain('/items/5%2Fx%3Fy');
+    expect(urls[1]).toContain('/items/7%2Fx/move');
   });
 
   it('refetches the section list after a section request fails', async () => {

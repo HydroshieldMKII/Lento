@@ -201,7 +201,7 @@
   transition: --amp var(--slow) var(--ease);
 }
 .eq i {
-  --rest: 0.45;
+  --rest: 0.3;
   width: 3px;
   height: 100%;
   border-radius: 1px;
@@ -212,11 +212,9 @@
   animation: eq 0.9s ease-in-out infinite;
 }
 .eq i:nth-child(2) {
-  --rest: 0.75;
   animation-delay: -0.15s;
 }
 .eq i:nth-child(3) {
-  --rest: 0.35;
   animation-delay: -0.3s;
 }
 @keyframes eq {

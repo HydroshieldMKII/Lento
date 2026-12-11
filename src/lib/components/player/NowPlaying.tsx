@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readPref, writePref, type Panel } from '../../prefs';
 import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
+import { usePlayer } from '../../app/provider';
+import { trackOf } from '../../player/player';
 import { useBodyClass } from '../../hooks/useBodyClass';
 import { useLevels } from '../../hooks/useLevels';
 import { useLinger } from '../../hooks/useLinger';
@@ -130,8 +132,11 @@ function Cover({ art }: { art: string | undefined }) {
   const [style] = useState(() => readPref('np-style'));
   const [detail] = useState(() => readPref('np-detail'));
   const kept = useLinger(open, ms('--cross', 450));
+  const playing = usePlayer((s) => !s.status.paused && trackOf(s) != null);
+  const settling = useLinger(playing, 600);
   const visible = useVisible();
-  const levels = useLevels(open && visible);
+  const live = open && visible && settling;
+  const levels = useLevels(live, detail);
 
   const toggle = () => {
     setOpen(!open);
@@ -148,7 +153,7 @@ function Cover({ art }: { art: string | undefined }) {
       onClick={toggle}
     >
       <Art path={art} px={640} fade={ms('--slow', 300)} />
-      {kept && <Pulse src={served && art ? coverSrc(served, art, 640) : undefined} levels={levels} mode={style} detail={detail} active={open && visible} />}
+      {kept && <Pulse src={served && art ? coverSrc(served, art, 640) : undefined} levels={levels} mode={style} detail={detail} active={live} />}
     </button>
   );
 }

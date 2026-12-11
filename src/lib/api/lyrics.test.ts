@@ -48,6 +48,18 @@ describe('lyrics', () => {
     expect(parseLyrics('')).toBeNull();
   });
 
+  it('keeps plain lyrics that start with an angle bracket, and times lines by their own offset', () => {
+    expect(parseLyrics('<Instrumental>\nla')?.lines).toEqual([
+      { at: null, text: '<Instrumental>' },
+      { at: null, text: 'la' },
+    ]);
+
+    expect(parseLyrics({ MediaContainer: { Lyrics: [{ Line: [{ startOffset: 2000 }, { startOffset: 3000, Span: [{ text: 'x' }] }] }] } })?.lines).toEqual([
+      { at: 2, text: '' },
+      { at: 3, text: 'x' },
+    ]);
+  });
+
   it('drops word timings and LRC header tags', () => {
     expect(parseLyrics('[00:01.00]<00:01.00>Hello <00:01.50>world')?.lines).toEqual([{ at: 1, text: 'Hello world' }]);
     expect(parseLyrics('[ar:Someone]\n[ti:Song]\nline one')).toEqual({ timed: false, lines: [{ at: null, text: 'line one' }] });

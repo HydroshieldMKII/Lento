@@ -18,7 +18,7 @@ const tags = /^(?:\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\])+/;
 
 export function parseLyrics(body: unknown): Lyrics | null {
   if (typeof body === 'string') {
-    if (body.trimStart().startsWith('<')) return null;
+    if (/^<(?:!doctype|html|\?xml|MediaContainer)/i.test(body.trimStart())) return null;
     const rows = body.replace(/^\uFEFF/, '').split(/\r?\n/);
     let offset = 0;
     const timed: { at: number; text: string }[] = [];
@@ -60,9 +60,9 @@ export function parseLyrics(body: unknown): Lyrics | null {
 
   if (!Array.isArray(raw)) return null;
 
-  const lines = raw.map((l: { Span?: unknown } | null) => {
+  const lines = raw.map((l: { Span?: unknown; startOffset?: unknown } | null) => {
     const spans = (Array.isArray(l?.Span) ? l.Span : []) as Span[];
-    const ms = spans[0]?.startOffset;
+    const ms = typeof l?.startOffset === 'number' ? l.startOffset : spans[0]?.startOffset;
 
     return { at: typeof ms === 'number' ? ms / 1000 : null, text: spans.map((s) => s?.text ?? '').join('') };
   });

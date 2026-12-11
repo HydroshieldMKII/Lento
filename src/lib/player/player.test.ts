@@ -5,8 +5,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: st
 import { createPlayerStore, queueOf, trackOf, type PlayerStore } from './player';
 import { mediaControls } from './media';
 import { createAppStore } from '../app/store';
-import { persistPlayer } from './persist';
-import { readPref } from '../prefs';
+import { persistPlayer, restorePlayer } from './persist';
+import { readPref, writePref } from '../prefs';
 import { track } from '../../test/plex';
 import type { Status, Track } from '../api';
 
@@ -395,5 +395,80 @@ describe('player', () => {
     expect(saved?.source?.[0]?.Media).toEqual([
       { audioCodec: 'flac', audioChannels: 2, bitrate: 1000, Part: [{ key: '/library/parts/0/file.flac', Stream: [{ streamType: 2, bitDepth: 24 }] }] },
     ]);
+  });
+
+  it('writes the position only on a 5 s move, a pause or a track change, and the index apart from the queue', async () => {
+    const p = make();
+    const put = vi.spyOn(Storage.prototype, 'setItem');
+
+    localStorage.clear();
+    persistPlayer(p);
+    await p.getState().play(list(3), 0, false);
+    const at = () => put.mock.calls.filter(([k]) => k === 'at').length;
+    const queue = () => put.mock.calls.filter(([k]) => k === 'queue').length;
+
+    const before = at();
+
+    for (const position of [1, 2, 3, 4]) p.setState({ status: { ...p.getState().status, position } });
+    expect(at()).toBe(before);
+
+    p.setState({ status: { ...p.getState().status, position: 6 } });
+    expect(at()).toBe(before + 1);
+    p.setState({ status: { ...p.getState().status, paused: true } });
+    expect(at()).toBe(before + 2);
+    const queued = queue();
+
+    p.setState({ current: 1 });
+    expect([queue(), localStorage.getItem('current')]).toEqual([queued, '1']);
+    expect(readPref('queue')?.current).toBe(0);
+    put.mockRestore();
+  });
+
+  it('restores a queue saved with its index inside, and keeps the queue when there is no server yet', () => {
+    const p = make();
+
+    localStorage.clear();
+    writePref('queue', { source: list(3), fromLen: 3, order: [0, 1, 2], current: 2 });
+    restorePlayer(p, null);
+    expect(readPref('queue')).not.toBeNull();
+    restorePlayer(p, { url: 'http://s', token: 't' });
+    expect(p.getState().current).toBe(2);
+  });
+
+  it('keeps a saved queue that was not resumed when the first write happens', () => {
+    const p = make();
+
+    localStorage.clear();
+    writePref('queue', { source: list(3), fromLen: 3, order: [0, 1, 2], current: 2 });
+    writePref('current', 2);
+    writePref('at', 42);
+    restorePlayer(p, null);
+    persistPlayer(p);
+    expect([readPref('queue')?.order, readPref('current'), readPref('at')]).toEqual([[0, 1, 2], 2, 42]);
+  });
+
+  it('survives a full storage', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+
+    expect(() => writePref('theme', 'dark')).not.toThrow();
+    expect(() => writePref('queue', { source: list(1) })).not.toThrow();
+    vi.restoreAllMocks();
+  });
+
+  it('remembers at most the 500 most recent plays', () => {
+    const p = make();
+    const app = createAppStore({ url: 'http://s', token: 't' }, p);
+
+    app.setState({ played: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, i + 1])) });
+    app.getState().markPlayed('new');
+    const played = app.getState().played;
+
+    expect([Object.keys(played).length, played.new === undefined, played.k0]).toEqual([500, false, undefined]);
   });
 });

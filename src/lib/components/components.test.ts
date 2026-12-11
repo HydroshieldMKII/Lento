@@ -15,12 +15,14 @@ import Sidebar from './layout/Sidebar';
 import CardGrid from './library/CardGrid';
 import TrackList from './library/TrackList';
 import SearchView from './library/SearchView';
+import Boundary from './layout/Boundary';
 import Lyrics from './player/Lyrics';
 import AudioInfo from './settings/AudioInfo';
 import baseCss from '../../styles/base.css?raw';
 import playerCss from '../../styles/player.css?raw';
 import nowPlayingCss from '../../styles/now-playing.css?raw';
 import overlaysCss from '../../styles/overlays.css?raw';
+import libraryCss from '../../styles/library.css?raw';
 import responsiveCss from '../../styles/responsive.css?raw';
 
 const cfg = { url: 'http://plex', token: 't' };
@@ -881,6 +883,11 @@ describe('feedback styles', () => {
     expect(responsiveCss).toContain('.byline .link:hover,\n.lyrics-note .link:hover {\n  text-decoration-color: currentColor;');
   });
 
+  it('settles the playing bars into three equal low bars on pause', () => {
+    expect(block(libraryCss, '.eq i')).toContain('--rest: 0.3;');
+    expect(libraryCss).not.toMatch(/\.eq i:nth-child\(\d\) \{[^}]*--rest/);
+  });
+
   it('spaces the visual preview from the settings rows around it', () => {
     expect(block(playerCss, '.visual-preview')).toContain('margin-block: 8px;');
   });
@@ -889,5 +896,29 @@ describe('feedback styles', () => {
     expect(block(nowPlayingCss, '.np-cover:hover:not(:active) > :is(.art, .pulse)')).toContain('filter: brightness(1.08);');
     expect(block(nowPlayingCss, '.np-cover:active > :is(.art, .pulse)')).toContain('scale: 0.985;');
     expect(block(nowPlayingCss, '.np-cover:active')).toBe('');
+  });
+});
+
+describe('Boundary', () => {
+  it('offers a reload and drops the cache after a render fails', () => {
+    const reload = vi.fn();
+
+    const Bad = () => {
+      throw new Error('boom');
+    };
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('location', { reload });
+    localStorage.setItem('cache:view:history', '{}');
+    localStorage.setItem('cfg', '{}');
+    ['queue', 'current', 'at'].forEach((k) => localStorage.setItem(k, '1'));
+    render(createElement(Boundary, null, createElement(Bad)));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalled();
+    expect(localStorage.getItem('cache:view:history')).toBeNull();
+    expect(localStorage.getItem('cfg')).toBe('{}');
+    expect(['queue', 'current', 'at'].map((k) => localStorage.getItem(k))).toEqual([null, null, null]);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });

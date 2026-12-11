@@ -6,13 +6,14 @@ import type { PlayerStore } from './player';
 export function restorePlayer(store: PlayerStore, cfg: Cfg | null) {
   store.setState({ shuffle: readPref('shuffle'), repeat: readPref('repeat') });
 
-  const { source, order, current = -1, fromLen = 0, origin: o } = readPref('queue') ?? {};
+  const { source, order, current: old = -1, fromLen = 0, origin: o } = readPref('queue') ?? {};
+  const current = readPref('current') ?? old;
   const origin = o && typeof o.ratingKey === 'string' && typeof o.title === 'string' ? pick(o, ['ratingKey', 'title', 'smart', 'composite']) : null;
   const inSource = (i: number) => Number.isInteger(i) && i >= 0 && i < (source?.length ?? 0);
   const valid = Array.isArray(source) && Array.isArray(order) && current < order.length && inSource(current) && order.every(inSource);
 
-  if (cfg && valid) store.getState().resume({ source, order, current, fromLen, origin }, readPref('at'));
-  else clearPref('queue');
+  if (!valid) clearPref('queue');
+  else if (cfg) store.getState().resume({ source, order, current, fromLen, origin }, readPref('at'));
 }
 
 type State = ReturnType<PlayerStore['getState']>;
@@ -28,9 +29,26 @@ export function persistPlayer(store: PlayerStore) {
       invoke('repeat', { mode: state.repeat }).catch(() => {});
     }
 
-    if (changed('source', 'from', 'order', 'current', 'origin')) writePref('queue', state.saved());
-    if (state.status.position !== prev?.status.position) writePref('at', state.status.position);
+    if (!prev) return;
+
+    const queue = changed('source', 'from', 'order', 'origin') || (state.current == null) !== (prev.current == null);
+
+    if (queue) {
+      const saved = state.saved();
+
+      writePref('queue', saved);
+    }
+
+    if (state.current != null && (queue || changed('current'))) writePref('current', state.current);
+    const { position, paused } = state.status;
+
+    if (changed('current') || paused !== prev.status.paused || Math.abs(position - lastAt) >= 5) {
+      lastAt = position;
+      writePref('at', position);
+    }
   };
+
+  let lastAt = 0;
 
   write(store.getState());
 

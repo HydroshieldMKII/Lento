@@ -97,10 +97,17 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
         if (added?.playlistItemID != null) await movePlaylistItem(cfg, playlist, added.playlistItemID, after);
       };
 
-      const undo = () =>
+      const server = app.getState().cfg;
+
+      const undo = () => {
+        const now = app.getState().cfg;
+
+        if (now?.url !== server?.url || now?.token !== server?.token) return;
+
         void edit('put the track back', putBack, `Put back in ${playlist.title}`).then((ok) => {
           if (ok) void invalidate({ playlist });
         });
+      };
 
       const removed = await edit('remove the track', (cfg) => removeFromPlaylist(cfg, playlist, track), `Removed from ${playlist.title}`, undo);
 

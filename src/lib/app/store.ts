@@ -232,7 +232,11 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       },
 
       markPlayed: (key) => {
-        const played = { ...get().played, [key]: Date.now() };
+        const played = Object.fromEntries(
+          Object.entries({ ...get().played, [key]: Date.now() })
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 500),
+        );
 
         set({ played });
         writePref('played', played);

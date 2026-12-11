@@ -11,6 +11,7 @@ import { AppProvider } from '../../app/provider';
 import { useLevels } from '../../hooks/useLevels';
 import { readPref } from '../../prefs';
 import { palette } from '../../pulse';
+import { createPlayerStore } from '../../player/player';
 import type { Track } from '../../api';
 import NowPlaying from './NowPlaying';
 
@@ -39,13 +40,13 @@ vi.mock('../../pulse', async (orig) => {
 
 const cfg = { url: 'http://plex', token: 't' };
 
-const ui = (t: Track = track('1')) =>
+const ui = (t: Track = track('1'), store?: ReturnType<typeof createPlayerStore>) =>
   createElement(
     QueryClientProvider,
     { client: createQueryClient() },
     createElement(
       AppProvider,
-      null,
+      { store, children: null },
       createElement(
         SharedContext,
         { value: { served: cfg, cfg } },
@@ -185,7 +186,80 @@ describe('beat visual', () => {
   });
 });
 
+describe('beat visual while paused', () => {
+  const asks = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'levels').length;
+  const frame = () => act(() => new Promise(requestAnimationFrame));
+
+  const withPlayer = (paused: boolean) => {
+    const t = track('1');
+    const store = createPlayerStore(() => cfg);
+
+    store.setState({ source: [t], order: [0], current: 0, status: { ...store.getState().status, paused } });
+
+    return { store, t };
+  };
+
+  const open = (store: ReturnType<typeof createPlayerStore>, t: Track) => ui(t, store);
+
+  it('asks for levels while playing and stops about 600 ms after a pause', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    localStorage.setItem('np-visual', '1');
+    vi.mocked(invoke).mockClear();
+    const { store, t } = withPlayer(false);
+
+    render(open(store, t));
+    await frame();
+    await frame();
+    expect(asks()).toBeGreaterThan(0);
+    act(() => store.setState({ status: { ...store.getState().status, paused: true } }));
+    await act(async () => vi.advanceTimersByTime(500));
+    await frame();
+    const mid = asks();
+
+    await frame();
+    expect(asks()).toBeGreaterThan(mid);
+    await act(async () => vi.advanceTimersByTime(200));
+    await frame();
+    const done = asks();
+
+    await frame();
+    await frame();
+    expect(asks()).toBe(done);
+    vi.useRealTimers();
+  });
+
+  it('never asks for levels while paused from the start', async () => {
+    localStorage.setItem('np-visual', '1');
+    vi.mocked(invoke).mockClear();
+    const { store, t } = withPlayer(true);
+
+    render(open(store, t));
+    await frame();
+    await frame();
+    expect(asks()).toBe(0);
+  });
+});
+
 describe('useLevels', () => {
+  it('asks no faster than the detail frame cap', async () => {
+    const asked = vi.mocked(invoke).mockImplementation(async () => ({ bass: 0, mid: 0, high: 0, bands: [] }));
+    const queue: FrameRequestCallback[] = [];
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((f) => queue.push(f));
+    asked.mockClear();
+    const view = renderHook(() => useLevels(true, 'low'));
+
+    for (let i = 1; i <= 6; i++) {
+      const f = queue.splice(0);
+
+      await act(async () => f.forEach((cb) => cb(i * 16)));
+    }
+
+    expect(asked.mock.calls.filter(([c]) => c === 'levels')).toHaveLength(3);
+    view.unmount();
+    vi.restoreAllMocks();
+  });
+
   it('ignores a levels reply with no data instead of failing', async () => {
     const handled: Promise<unknown>[] = [];
 
