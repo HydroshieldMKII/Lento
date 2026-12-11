@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 use tauri::async_runtime::{Receiver, Sender, channel};
@@ -11,8 +11,9 @@ use super::request;
 const FETCHES: usize = 8;
 const PRUNE_EVERY: u64 = 200;
 const TOUCH_AFTER: Duration = Duration::from_hours(24);
+const FETCH_LIMIT: Duration = Duration::from_secs(15);
 
-static GATE: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| channel(FETCHES));
+static GATE: Gate = Gate::new(FETCHES);
 static WRITES: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
@@ -50,6 +51,11 @@ pub async fn cached_art<R: Runtime>(app: &AppHandle<R>, url: &str, token: &str) 
     fetch_cached(art_dir(app), url, token).await
 }
 
+pub async fn disk_art<R: Runtime>(app: &AppHandle<R>, url: &str) -> Option<Vec<u8>> {
+    let f = art_dir(app)?.join(key(url));
+    blocking(move || read_cached(&f)).await
+}
+
 async fn fetch_cached(dir: Option<PathBuf>, url: &str, token: &str) -> Result<Vec<u8>, String> {
     let file = dir.map(|d| d.join(key(url)));
     if let Some(f) = file.clone()
@@ -57,9 +63,8 @@ async fn fetch_cached(dir: Option<PathBuf>, url: &str, token: &str) -> Result<Ve
     {
         return Ok(bytes);
     }
-    let permit = GATE.0.reserve().await.map_err(|e| e.to_string())?;
-    let reply =
-        request(reqwest::Method::GET, url, token).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
+    let permit = GATE.take().await;
+    let reply = art_request(url, token).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
     let bytes = reply.bytes().await.map_err(|e| e.to_string())?.to_vec();
     drop(permit);
     if image_type(&bytes).is_none() {
@@ -70,6 +75,67 @@ async fn fetch_cached(dir: Option<PathBuf>, url: &str, token: &str) -> Result<Ve
         drop(tauri::async_runtime::spawn_blocking(move || write_cached(&f, &bytes)));
     }
     Ok(bytes)
+}
+
+pub(super) struct Gate {
+    max: usize,
+    state: Mutex<(usize, Vec<Sender<()>>)>,
+}
+
+pub(super) struct Slot<'a>(&'a Gate);
+
+impl Gate {
+    pub(super) const fn new(max: usize) -> Self {
+        Self { max, state: Mutex::new((0, Vec::new())) }
+    }
+
+    pub(super) async fn take(&self) -> Slot<'_> {
+        let rx = {
+            let mut s = self.state.lock().unwrap();
+            if s.0 < self.max {
+                s.0 += 1;
+                return Slot(self);
+            }
+            let (tx, rx) = channel(1);
+            s.1.push(tx);
+            rx
+        };
+        let mut wait = Waiting(self, Some(rx));
+        if let Some(rx) = wait.1.as_mut() {
+            let _ = rx.recv().await;
+        }
+        wait.1 = None;
+        Slot(self)
+    }
+}
+
+struct Waiting<'a>(&'a Gate, Option<Receiver<()>>);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if let Some(mut rx) = self.1.take() {
+            rx.close();
+            if rx.try_recv().is_ok() {
+                drop(Slot(self.0));
+            }
+        }
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap();
+        while let Some(next) = s.1.pop() {
+            if next.try_send(()).is_ok() {
+                return;
+            }
+        }
+        s.0 -= 1;
+    }
+}
+
+fn art_request(url: &str, token: &str) -> reqwest::RequestBuilder {
+    request(reqwest::Method::GET, url, token).timeout(FETCH_LIMIT)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
@@ -163,7 +229,6 @@ fn reply(bytes: Option<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
         Some(b) => reply
             .header("Content-Type", format!("image/{}", image_type(&b).unwrap_or("jpeg")))
             .header("Cache-Control", "max-age=31536000, immutable")
-            .header("Access-Control-Allow-Origin", "*")
             .body(b),
         None => reply.status(404).body(vec![]),
     }

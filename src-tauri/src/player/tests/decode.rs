@@ -65,3 +65,12 @@ fn a_file_cut_short_ends_with_its_error_and_a_whole_one_without() {
     decode_all(&mut d);
     assert!(d.failed.as_deref().is_some_and(|e| e.contains("end of file")), "{:?}", d.failed);
 }
+
+#[test]
+fn a_chained_stream_plays_past_the_point_where_its_format_restarts() {
+    let file = include_bytes!("chained.ogg").to_vec();
+    let mut d = open_decoder(Box::new(Cursor::new(file)), 0.0).unwrap();
+    let frames = decode_all(&mut d).len() / 2;
+    assert!(d.failed.is_none(), "{:?}", d.failed);
+    assert!(frames > 80_000, "both links decode: {frames} frames");
+}

@@ -378,16 +378,30 @@ fn a_device_change_does_not_retry_a_track_that_crashed_the_player() {
 }
 
 #[test]
-fn levels_read_the_meter_and_fall_quiet_while_paused() {
+fn a_track_that_cannot_be_opened_is_skipped_and_the_queue_plays_on() {
+    let urls = serve_files(vec![silence(8_000, 0.3), b"not audio at all".repeat(64), silence(8_000, 0.3)]);
     let p = player();
-    let mut tap = p.sh.meter.lock().unwrap().tap();
-    for i in 0..4096 {
-        tap.push((i as f32 * 60.0 * std::f32::consts::TAU / 48_000.0).sin()).unwrap();
-    }
-    let playing = p.levels();
-    assert_eq!(playing.bands.len(), 48);
-    assert!(playing.bass > 0.3, "bass {}", playing.bass);
-    p.set_paused(true);
-    tap.push(0.5).unwrap();
-    assert!(p.levels().bass < playing.bass);
+    play(&p, &urls, 0, 0.0);
+    until("the third track", || p.status().index == Some(2));
+    assert!(p.status().error.is_none(), "{:?}", p.status().error);
+    until("the end", || p.status().ended);
+}
+
+#[test]
+fn a_track_the_server_will_not_send_stops_the_queue_with_its_error() {
+    let mut urls = serve_files(vec![silence(8_000, 0.3), silence(8_000, 0.3)]);
+    urls.insert(1, urls[0].replace("0.wav", "7.wav"));
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    until("the error", || p.status().error.is_some());
+    assert!(p.status().error.unwrap().starts_with("download failed"));
+    assert_ne!(p.status().index, Some(2), "the queue moved on past a server that refused");
+}
+
+#[test]
+fn a_queue_where_nothing_can_be_opened_stops_with_an_error() {
+    let urls = serve_files(vec![silence(8_000, 0.3), b"junk".repeat(64), b"more junk".repeat(64)]);
+    let p = player();
+    play(&p, &urls, 0, 0.0);
+    until("the error", || p.status().error.is_some());
 }

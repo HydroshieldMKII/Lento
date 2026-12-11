@@ -16,14 +16,14 @@ export function usePlayerSync() {
 
     if (device) store.getState().setDevice(device);
 
-    const id = setInterval(
-      () =>
-        store
-          .getState()
-          .poll()
-          .catch(() => {}),
-      500,
-    );
+    let tick = 0;
+
+    const id = setInterval(() => {
+      const s = store.getState();
+
+      if (s.status.paused && !s.pending && ++tick % 4) return;
+      s.poll().catch(() => {});
+    }, 500);
 
     const stops = [persistPlayer(store), mediaControls(store, app)];
 

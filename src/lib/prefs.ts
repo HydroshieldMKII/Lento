@@ -1,4 +1,3 @@
-import { DETAILS, PULSE_MODES, type Detail, type PulseMode } from './pulse';
 import type { CardSort, Cfg, Repeat } from './api';
 import type { Saved } from './player/player';
 
@@ -43,9 +42,6 @@ const table = {
   quality: flag(false),
   shuffle: flag(false),
   repeat: def<Repeat>({ parse: (raw) => (raw === 'all' || raw === 'one' ? raw : 'off'), format: String }),
-  'np-visual': flag(false),
-  'np-style': def<PulseMode>({ parse: (raw) => PULSE_MODES.find((m) => m === raw) ?? 'glow', format: String }),
-  'np-detail': def<Detail>({ parse: (raw) => DETAILS.find((d) => d === raw) ?? 'high', format: String }),
   'np-panel': def<Panel>({ parse: (raw) => (raw === 'lyrics' ? 'lyrics' : 'queue'), format: String }),
   theme: def<Theme>({ parse: (raw) => (raw === 'light' || raw === 'dark' ? raw : 'auto'), format: String }),
   scale: def<number>({ parse: (raw) => (SCALES.includes(Number(raw)) ? Number(raw) : 1), format: String }),

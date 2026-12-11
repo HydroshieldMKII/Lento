@@ -72,7 +72,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
     <header className={headerClass || undefined}>
       {coverPath && (
         <div className="hero-bg" aria-hidden="true">
-          <Art path={coverPath} px={cardPx()} fade={ms('--slow', 300)} />
+          <Art key={coverPath} path={coverPath} px={cardPx()} fade={ms('--slow', 300)} />
         </div>
       )}
       {library && trail.length > 0 && (
@@ -82,7 +82,7 @@ export default function Header({ nav, actions, cardSort, onsort, shown }: Props)
         </button>
       )}
       <div className="head-main">
-        {detail && <Art path={coverPath} px={cardPx()} />}
+        {detail && <Art key={coverPath} path={coverPath} px={cardPx()} />}
         <div className="head-text">
           <div className="title-row">
             <h1 id="heading" tabIndex={-1} ref={headingRef}>

@@ -94,7 +94,7 @@ export function createEditor(app: AppStore, player: PlayerStore, client: QueryCl
         await addToPlaylist(cfg, playlist, [track]);
         const added = (await tracksOf(cfg, { playlist })).reverse().find((t) => t.ratingKey === track.ratingKey);
 
-        if (added?.playlistItemID != null) await movePlaylistItem(cfg, playlist, added.playlistItemID, after);
+        if (added?.playlistItemID != null && at >= 0) await movePlaylistItem(cfg, playlist, added.playlistItemID, after);
       };
 
       const server = app.getState().cfg;

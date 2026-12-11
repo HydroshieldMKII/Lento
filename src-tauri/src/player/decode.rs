@@ -63,6 +63,13 @@ pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
         let packet = match d.format.next_packet() {
             Ok(Some(p)) => p,
             Ok(None) => return false,
+            Err(Error::ResetRequired) => match reset(d) {
+                Ok(()) => continue,
+                Err(e) => {
+                    d.failed = Some(e);
+                    return false;
+                }
+            },
             Err(e) => {
                 d.failed = Some(e.to_string());
                 return false;
@@ -90,10 +97,28 @@ pub(super) fn next_samples(d: &mut Dec, out: &mut Vec<f32>) -> bool {
                 return true;
             }
             Err(Error::DecodeError(_)) => {}
+            Err(Error::ResetRequired) => {
+                if let Err(e) = reset(d) {
+                    d.failed = Some(e);
+                    return false;
+                }
+            }
             Err(e) => {
                 d.failed = Some(e.to_string());
                 return false;
             }
         }
     }
+}
+
+fn reset(d: &mut Dec) -> Result<(), String> {
+    let track = d.format.default_track(TrackType::Audio).ok_or("no audio track")?;
+    let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no audio track")?.clone();
+    let channels = params.channels.as_ref().map_or(2, symphonia::core::audio::Channels::count);
+    if params.sample_rate != Some(d.rate) || channels != d.channels {
+        return Err("the stream changed its sample rate or channels".into());
+    }
+    d.track = track.id;
+    d.decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &AudioDecoderOptions::default()).map_err(|e| e.to_string())?;
+    Ok(())
 }

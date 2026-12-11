@@ -115,9 +115,11 @@ export default function Shell() {
   );
 
   const [shownAsk, setShownAsk] = useState(ask);
+  const [asked, setAsked] = useState({ open: ask != null, n: 0 });
   const askKept = useLinger(ask != null, ms('--quick', 120));
 
   if (ask && ask !== shownAsk) setShownAsk(ask);
+  if ((ask != null) !== asked.open) setAsked({ open: ask != null, n: asked.n + (ask ? 1 : 0) });
 
   if (notice && (notice !== toast || (undo && undo !== shownUndo))) {
     setToast(notice);
@@ -193,6 +195,7 @@ export default function Shell() {
       {menu && <Menu {...menu} onclose={actions.closeMenu} />}
       {askKept && shownAsk && (
         <PlaylistDialogs
+          key={asked.n}
           ask={shownAsk}
           closing={!ask}
           onclose={editor.cancel}

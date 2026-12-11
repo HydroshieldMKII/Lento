@@ -10,6 +10,12 @@ export function useScrollAnchor(registration: Anchor | null) {
   useLayoutEffect(() => {
     if (!slotRef || !registration) return;
     slotRef.current = registration;
+    const due = waiting.get(slotRef);
+
+    if (due != null) {
+      waiting.delete(slotRef);
+      registration.scrollTo(due);
+    }
 
     return () => {
       if (slotRef.current === registration) slotRef.current = null;
@@ -23,7 +29,17 @@ export function anchorOf(main: HTMLElement, list: Anchor | null) {
   return list?.anchor() ?? 0;
 }
 
-export function scrollToAnchor(main: HTMLElement, anchor: number, list: Anchor | null, px = 0) {
+const waiting = new WeakMap<object, number>();
+
+export function scrollToAnchor(main: HTMLElement, anchor: number, slot: { current: Anchor | null } | null, px = 0) {
+  const list = slot?.current ?? null;
+
+  if (slot) waiting.delete(slot);
   if (anchor > 0 && list) list.scrollTo(anchor);
   else main.scrollTop = anchor === 0 ? px : 0;
+  if (anchor > 0 && !list && slot) waiting.set(slot, anchor);
+}
+
+export function forgetAnchor(slot: object | null) {
+  if (slot) waiting.delete(slot);
 }

@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
-use std::sync::atomic::Ordering::SeqCst;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -151,4 +151,159 @@ fn a_huge_content_length_reserves_at_most_64_mib() {
     until("the download to end", || dl.buf.lock().unwrap().done);
     let b = dl.buf.lock().unwrap();
     assert!(b.bytes.capacity() <= 64 << 20, "{}", b.bytes.capacity());
+}
+
+fn drops_then_resumes(file: Vec<u8>, honour_range: bool) -> String {
+    use std::io::Write;
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/f.wav", server.local_addr().unwrap());
+    thread::spawn(move || {
+        let (mut s, _) = server.accept().unwrap();
+        let _ = s.read(&mut [0; 4096]);
+        let half = file.len() / 2;
+        let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", file.len()).as_bytes());
+        let _ = s.write_all(&file[..half]);
+        drop(s);
+        let (mut s, _) = server.accept().unwrap();
+        let mut head = [0; 4096];
+        let n = s.read(&mut head).unwrap_or(0);
+        let head = String::from_utf8_lossy(&head[..n]).to_lowercase();
+        let from = head.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()).and_then(|v| v.parse::<usize>().ok());
+        let reply = match (honour_range, from) {
+            (true, Some(at)) => [
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {at}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    file.len() - 1,
+                    file.len(),
+                    file.len() - at
+                )
+                .into_bytes(),
+                file[at..].to_vec(),
+            ]
+            .concat(),
+            _ => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", file.len()).into_bytes(), file.clone()]
+                .concat(),
+        };
+        let _ = s.write_all(&reply);
+    });
+    url
+}
+
+#[test]
+fn a_dropped_download_resumes_where_it_stopped() {
+    for honour_range in [true, false] {
+        let file: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let dl = download(&drops_then_resumes(file.clone(), honour_range));
+        until("the download to end", || dl.buf.lock().unwrap().done);
+        let b = dl.buf.lock().unwrap();
+        assert!(b.error.is_none(), "{:?}", b.error);
+        assert!(b.bytes == file, "the bytes match the file when the server {} the range", if honour_range { "honours" } else { "ignores" });
+    }
+}
+
+#[test]
+fn a_download_dropped_while_it_waits_to_retry_asks_the_server_nothing_more() {
+    use std::io::Write;
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/f.wav", server.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    thread::spawn(move || {
+        for mut s in server.incoming().flatten() {
+            count.fetch_add(1, SeqCst);
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhalf");
+        }
+    });
+    let dl = download(&url);
+    while dl.buf.lock().unwrap().bytes.len() < 4 {
+        thread::sleep(Duration::from_millis(1));
+    }
+    drop(dl);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(asked.load(SeqCst), 1);
+}
+
+fn flaky(replies: Vec<Vec<u8>>) -> String {
+    counted(replies).0
+}
+
+fn counted(replies: Vec<Vec<u8>>) -> (String, Arc<AtomicUsize>) {
+    use std::io::Write;
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/f.wav", server.local_addr().unwrap());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    thread::spawn(move || {
+        let mut replies = replies.into_iter();
+        for mut s in server.incoming().flatten() {
+            count.fetch_add(1, SeqCst);
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(&replies.next().unwrap_or_default());
+        }
+    });
+    (url, asked)
+}
+
+fn partial(from: usize, part: &[u8], total: usize) -> Vec<u8> {
+    let head = format!(
+        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{}/{total}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        total - 1,
+        total - from
+    );
+    [head.as_bytes(), part].concat()
+}
+
+#[test]
+fn a_download_that_keeps_dropping_but_keeps_moving_finishes() {
+    let file: Vec<u8> = (0..80u8).collect();
+    let mut replies = vec![[b"HTTP/1.1 200 OK\r\nContent-Length: 80\r\nConnection: close\r\n\r\n".to_vec(), file[..10].to_vec()].concat()];
+    replies.extend((1..7).map(|i| partial(i * 10, &file[i * 10..i * 10 + 10], 80)));
+    replies.push(partial(70, &file[70..], 80));
+    let dl = download(&flaky(replies));
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    let b = dl.buf.lock().unwrap();
+    assert!(b.error.is_none(), "{:?}", b.error);
+    assert_eq!(b.bytes, file);
+}
+
+#[test]
+fn a_resume_past_the_end_of_a_stream_of_unknown_length_counts_as_done() {
+    let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nRIFF\r\n".to_vec();
+    let past = b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let dl = download(&flaky(vec![chunked, past]));
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    let b = dl.buf.lock().unwrap();
+    assert!(b.error.is_none(), "{:?}", b.error);
+    assert_eq!(b.bytes, b"RIFF");
+}
+
+#[test]
+fn a_server_that_answers_nothing_fails_at_once_without_retrying() {
+    let (url, asked) = counted(vec![]);
+    let dl = download(&url);
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    assert!(dl.buf.lock().unwrap().error.is_some());
+    assert_eq!(asked.load(SeqCst), 1);
+}
+
+#[test]
+fn a_refused_resume_short_of_the_known_length_is_an_error() {
+    let first = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nRIFF".to_vec();
+    let past = b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let dl = download(&flaky(vec![first, past]));
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    assert_eq!(dl.buf.lock().unwrap().error.as_deref(), Some("the connection closed early"));
+}
+
+#[test]
+fn a_resume_that_meets_a_restarting_server_tries_again() {
+    let file: Vec<u8> = (0..40u8).collect();
+    let first = [b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\nConnection: close\r\n\r\n".to_vec(), file[..10].to_vec()].concat();
+    let busy = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let dl = download(&flaky(vec![first, busy, partial(10, &file[10..], 40)]));
+    until("the download to end", || dl.buf.lock().unwrap().done);
+    let b = dl.buf.lock().unwrap();
+    assert!(b.error.is_none(), "{:?}", b.error);
+    assert_eq!(b.bytes, file);
 }

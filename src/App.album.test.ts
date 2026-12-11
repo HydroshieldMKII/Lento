@@ -63,6 +63,20 @@ describe('opening an album or artist from elsewhere', () => {
     expect([...document.querySelectorAll('.head-main img')].some((i) => i.getAttribute('src')?.includes('%252Fa%252F1'))).toBe(true);
   });
 
+  it('drops the album cover at once when its artist page opens', async () => {
+    await start();
+    fireEvent.click(nav('Albums'));
+    await screen.findByText('Band · 2001');
+    fireEvent.click(row('Record'));
+    await screen.findByText('Song 1');
+    document.querySelectorAll('header img').forEach((i) => fireEvent.load(i));
+    state.hold = { path: /\/library\/metadata\/ar1/, until: new Promise<void>(() => {}) };
+    fireEvent.click(screen.getByRole('button', { name: 'Band' }));
+
+    expect(document.querySelectorAll('.head-main img')).toHaveLength(1);
+    expect(document.querySelectorAll('.hero-bg img')).toHaveLength(1);
+  });
+
   it('shows the artist photo at once from the Artists grid', async () => {
     await start();
     fireEvent.click(nav('Artists'));

@@ -37,13 +37,51 @@ pub(super) fn download(url: &str) -> Arc<Dl> {
     dl
 }
 
+#[cfg(not(test))]
+const RETRY: [u64; 5] = [1_000, 2_000, 4_000, 8_000, 15_000];
+#[cfg(test)]
+const RETRY: [u64; 5] = [10, 20, 40, 80, 150];
+
 fn fill(d: &Arc<Dl>, url: &str) -> Result<(), String> {
-    let mut resp = crate::plex::BLOCKING
-        .get(url)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|e| e.without_url().to_string())?;
-    if let Some(len) = resp.content_length() {
+    let mut waits = RETRY.iter();
+    loop {
+        let had = d.buf.lock().unwrap().bytes.len();
+        let r = stream(d, url);
+        if d.buf.lock().unwrap().bytes.len() > had {
+            waits = RETRY.iter();
+        }
+        match r {
+            Err((e, true)) if Arc::strong_count(d) > 1 && !d.buf.lock().unwrap().bytes.is_empty() => match waits.next() {
+                Some(ms) => {
+                    thread::sleep(Duration::from_millis(*ms));
+                    if Arc::strong_count(d) == 1 {
+                        return Ok(());
+                    }
+                }
+                None => return Err(e),
+            },
+            r => return r.map_err(|(e, _)| e),
+        }
+    }
+}
+
+fn stream(d: &Arc<Dl>, url: &str) -> Result<(), (String, bool)> {
+    let have = d.buf.lock().unwrap().bytes.len();
+    let mut req = crate::plex::BLOCKING.get(url);
+    if have > 0 {
+        req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
+    }
+    let resp = req.send().map_err(|e| (e.without_url().to_string(), true))?;
+    if have > 0 && resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        return match d.buf.lock().unwrap().len {
+            Some(len) if (have as u64) < len => Err(("the connection closed early".into(), false)),
+            _ => Ok(()),
+        };
+    }
+    let passing = resp.status().is_server_error() || matches!(resp.status().as_u16(), 408 | 429);
+    let mut resp = resp.error_for_status().map_err(|e| (e.without_url().to_string(), have > 0 && passing))?;
+    let mut skip = if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT { 0 } else { have };
+    if let (0, Some(len)) = (have, resp.content_length()) {
         let mut b = d.buf.lock().unwrap();
         b.len = Some(len);
         let _ = b.bytes.try_reserve_exact(len.min(64 << 20) as usize);
@@ -53,15 +91,17 @@ fn fill(d: &Arc<Dl>, url: &str) -> Result<(), String> {
         if Arc::strong_count(d) == 1 {
             return Ok(());
         }
-        let n = resp.read(&mut chunk).map_err(|e| e.to_string())?;
+        let n = resp.read(&mut chunk).map_err(|e| (e.to_string(), true))?;
         if n == 0 {
             let b = d.buf.lock().unwrap();
             return match b.len {
-                Some(len) if len != b.bytes.len() as u64 => Err("the connection closed early".into()),
+                Some(len) if len != b.bytes.len() as u64 => Err(("the connection closed early".into(), true)),
                 _ => Ok(()),
             };
         }
-        d.buf.lock().unwrap().bytes.extend_from_slice(&chunk[..n]);
+        let gone = skip.min(n);
+        skip -= gone;
+        d.buf.lock().unwrap().bytes.extend_from_slice(&chunk[gone..n]);
         d.grew.notify_all();
     }
 }

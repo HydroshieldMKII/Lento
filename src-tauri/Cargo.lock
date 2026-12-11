@@ -2237,14 +2237,12 @@ dependencies = [
  "keyring",
  "reqwest",
  "rtrb",
- "rustfft",
  "serde",
  "serde_json",
  "souvlaki",
  "symphonia",
  "tauri",
  "tauri-build",
- "webkit2gtk",
 ]
 
 [[package]]

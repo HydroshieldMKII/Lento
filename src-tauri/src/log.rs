@@ -24,7 +24,7 @@ pub fn log(text: impl Into<String>) {
     lines.push_back(Line { at, text });
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn logs() -> Vec<Line> {
     LINES.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
 }

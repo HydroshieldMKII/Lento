@@ -62,7 +62,7 @@ export default function Sidebar({ root, settings, inert, onnav, onsettings, onop
             onClick={() => onopen({ playlist: origin })}
           >
             <Icon shapes={list} />
-            <Art path={origin.composite} px={104} />
+            <Art key={origin.ratingKey} path={origin.composite} px={104} />
             <span className="label">{origin.title}</span>
           </button>
         </nav>

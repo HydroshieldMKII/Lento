@@ -342,7 +342,7 @@ describe('player', () => {
     expect([p.getState().status.error, p.getState().status.position]).toEqual([null, 0]);
   });
 
-  it('sends the media track again when the server changes', () => {
+  it('sends the media track again when the server changes, and a blank one once the queue is cleared', () => {
     const p = make();
     const app = createAppStore({ url: 'http://s', token: 't' }, p);
 
@@ -353,6 +353,10 @@ describe('player', () => {
     expect(sent()).toBe(1);
     app.setState({ cfg: { url: 'http://other', token: 't' } });
     expect(sent()).toBe(2);
+    void p.getState().play(list(2), 1, false);
+    expect(inv.mock.calls.filter(([c]) => c === 'media_track').some(([, a]) => (a as { duration: number | null }).duration === null)).toBe(false);
+    p.getState().clear();
+    expect(inv.mock.calls.filter(([c]) => c === 'media_track').at(-1)?.[1]).toEqual({ title: '', artist: '', album: '', duration: null, art: null });
     stop();
   });
 
@@ -395,6 +399,22 @@ describe('player', () => {
     expect(saved?.source?.[0]?.Media).toEqual([
       { audioCodec: 'flac', audioChannels: 2, bitrate: 1000, Part: [{ key: '/library/parts/0/file.flac', Stream: [{ streamType: 2, bitDepth: 24 }] }] },
     ]);
+  });
+
+  it('keeps the saved queue when an error stops playback, so the next launch can resume it', async () => {
+    const p = make();
+
+    localStorage.clear();
+    persistPlayer(p);
+    await p.getState().play(list(3), 1, false);
+    await polled(p, { index: 1, position: 150 });
+    const before = readPref('queue');
+
+    await polled(p, { index: null, position: 0, error: 'output device lost' });
+    expect(p.getState().current).toBeNull();
+    expect(readPref('queue')).toEqual(before);
+    expect(readPref('current')).toBe(1);
+    expect(readPref('at')).toBe(150);
   });
 
   it('writes the position only on a 5 s move, a pause or a track change, and the index apart from the queue', async () => {

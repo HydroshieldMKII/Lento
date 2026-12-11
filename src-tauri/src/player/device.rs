@@ -52,7 +52,6 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, 
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
     let mut fade = Fade::new(sh, channels);
-    fade.tap = Some(sh.meter.lock().unwrap().tap());
     let stream = device
         .build_output_stream(
             config,

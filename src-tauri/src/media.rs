@@ -12,6 +12,10 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 pub struct Media {
     controls: Mutex<Option<MediaControls>>,
     seq: AtomicU64,
+    files: Mutex<()>,
+    last: Mutex<Option<String>>,
+    #[cfg(test)]
+    shown: Mutex<Vec<Option<String>>>,
 }
 
 fn action(e: &MediaControlEvent) -> Option<(&'static str, f64)> {
@@ -53,8 +57,10 @@ pub fn start(app: &AppHandle) -> Media {
         })
         .inspect_err(|e| crate::log::log(format!("media center unavailable: {e:?}")))
         .ok();
-    Media { controls: Mutex::new(controls), seq: AtomicU64::new(0) }
+    Media { controls: Mutex::new(controls), ..Media::default() }
 }
+
+type Cover = Option<(String, Option<Vec<u8>>)>;
 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
@@ -70,25 +76,70 @@ pub async fn media_track<R: Runtime>(
 ) -> Result<(), String> {
     let seq = media.seq.fetch_add(1, SeqCst) + 1;
     let from = server.0.lock().unwrap().clone();
-    let art = match (art, from) {
-        (Some(url), Some((base, token))) if crate::plex::is_cover_of(&base, &url) => {
-            crate::plex::cached_art(&app, &url, &token).await.ok().map(|b| (crate::plex::key(&url), b))
-        }
-        _ => None,
-    };
-    let mut controls = media.controls.lock().unwrap();
-    let (Some(c), true) = (controls.as_mut(), media.seq.load(SeqCst) == seq) else { return Ok(()) };
     let dir = app.path().app_cache_dir().ok();
-    let (cover, keep) = place_cover(dir.as_deref(), art);
-    let _ = c.set_metadata(MediaMetadata {
-        title: Some(&title),
-        artist: Some(&artist),
-        album: Some(&album),
-        cover_url: cover.as_deref(),
-        duration: length(duration),
-    });
-    drop_old_covers(dir.as_deref(), keep.as_deref());
+    let put = |cover: Cover| {
+        let (app, dir, title, artist, album) = (app.clone(), dir.clone(), title.clone(), artist.clone(), album.clone());
+        async move {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let meta = MediaMetadata {
+                    title: Some(&title),
+                    artist: Some(&artist),
+                    album: Some(&album),
+                    cover_url: None,
+                    duration: length(duration),
+                };
+                show(&app.state::<Media>(), seq, dir.as_deref(), cover, meta);
+            })
+            .await;
+        }
+    };
+    match (art, from) {
+        (Some(url), Some((base, token))) if crate::plex::is_cover_of(&base, &url) => {
+            let local = crate::plex::disk_art(&app, &url).await;
+            let remote = async { crate::plex::cached_art(&app, &url, &token).await.ok() };
+            publish(&media, seq, crate::plex::key(&url), local, remote, put).await;
+        }
+        _ => put(None).await,
+    }
     Ok(())
+}
+
+async fn publish<F: Future<Output = ()>>(
+    media: &Media,
+    seq: u64,
+    key: String,
+    local: Option<Vec<u8>>,
+    remote: impl Future<Output = Option<Vec<u8>>>,
+    put: impl Fn(Cover) -> F,
+) {
+    if let Some(bytes) = local {
+        return put(Some((key, Some(bytes)))).await;
+    }
+    put(Some((key.clone(), None))).await;
+    if media.seq.load(SeqCst) == seq
+        && let Some(bytes) = remote.await
+    {
+        put(Some((key, Some(bytes)))).await;
+    }
+}
+
+fn show(media: &Media, seq: u64, dir: Option<&Path>, art: Cover, meta: MediaMetadata) {
+    let _files = media.files.lock().unwrap();
+    if media.seq.load(SeqCst) != seq {
+        return;
+    }
+    let (cover, keep) = match art {
+        Some((key, Some(bytes))) => place_cover(dir, Some((key, bytes))),
+        Some((key, None)) => reuse(dir, media.last.lock().unwrap().clone(), &key),
+        None => (None, None),
+    };
+    *media.last.lock().unwrap() = keep.clone().filter(|_| cover.is_some());
+    #[cfg(test)]
+    media.shown.lock().unwrap().push(cover.clone());
+    if let Some(c) = media.controls.lock().unwrap().as_mut() {
+        let _ = c.set_metadata(MediaMetadata { cover_url: cover.as_deref(), ..meta });
+    }
+    drop_old_covers(dir, keep.as_deref());
 }
 
 fn length(secs: Option<f64>) -> Option<Duration> {
@@ -106,6 +157,14 @@ fn place_cover(dir: Option<&Path>, art: Option<(String, Vec<u8>)>) -> (Option<St
         }
         tauri::Url::from_file_path(&path).ok().map(|u| u.to_string())
     });
+    (url, Some(name))
+}
+
+fn reuse(dir: Option<&Path>, last: Option<String>, key: &str) -> (Option<String>, Option<String>) {
+    let ours = |n: &String| n.strip_prefix(&cover_prefix()).and_then(|r| r.rsplit_once('.')).is_some_and(|(k, _)| k == key);
+    let Some((dir, name)) = dir.zip(last.filter(ours)) else { return (None, None) };
+    let path = dir.join(&name);
+    let url = path.exists().then(|| tauri::Url::from_file_path(&path).ok().map(|u| u.to_string())).flatten();
     (url, Some(name))
 }
 
@@ -211,6 +270,51 @@ mod tests {
         );
         assert_eq!(place_cover(Some(&dir), None), (None, None));
         assert_eq!(place_cover(None, Some(("k".into(), vec![1]))), (None, Some(own("k.jpeg"))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_stale_track_change_leaves_the_newer_cover_alone() {
+        let dir = std::env::temp_dir().join(format!("lento-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = Media::default();
+        show(&media, 0, Some(&dir), Some(("new".into(), Some(b"\x89PNG".to_vec()))), MediaMetadata::default());
+        media.seq.store(1, SeqCst);
+        show(&media, 0, Some(&dir), Some(("old".into(), Some(b"\x89PNG".to_vec()))), MediaMetadata::default());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(left, [format!("cover-{}-new.png", std::process::id())]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_panel_gets_the_title_before_a_cover_that_has_to_be_downloaded() {
+        let dir = std::env::temp_dir().join(format!("lento-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = Media::default();
+        let remote = async {
+            assert_eq!(*media.shown.lock().unwrap(), [None], "the title waited for the cover");
+            Some(b"\x89PNG".to_vec())
+        };
+        let put = |cover: Cover| {
+            show(&media, 0, Some(&dir), cover, MediaMetadata::default());
+            async {}
+        };
+        tauri::async_runtime::block_on(publish(&media, 0, "k".into(), None, remote, put));
+        assert!(media.shown.lock().unwrap()[1].as_deref().is_some_and(|u| u.ends_with(&format!("cover-{}-k.png", std::process::id()))));
+        let cached = Media::default();
+        let never = async { unreachable!() };
+        let put = |cover: Cover| {
+            show(&cached, 0, Some(&dir), cover, MediaMetadata::default());
+            async {}
+        };
+        tauri::async_runtime::block_on(publish(&cached, 0, "k".into(), Some(b"\x89PNG".to_vec()), never, put));
+        assert_eq!(cached.shown.lock().unwrap().len(), 1, "a cached cover is shown at once, without a blank step");
+        let failed = async {
+            assert_eq!(cached.shown.lock().unwrap().len(), 2, "the next track of the album waited for its cover");
+            None
+        };
+        tauri::async_runtime::block_on(publish(&cached, 0, "k".into(), None, failed, put));
+        assert!(cached.shown.lock().unwrap().iter().all(Option::is_some), "the album cover blinked off between its tracks");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

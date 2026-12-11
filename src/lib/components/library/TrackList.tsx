@@ -123,16 +123,32 @@ function TrackList({
   const first = useRef(true);
   const stop = useRef(() => {});
   const heldUntil = useRef(0);
+  const followed = useRef('');
+  const release = useRef(0);
+  const [released, setReleased] = useState(0);
 
   const hold = () => {
     stop.current();
-    if (follow) heldUntil.current = Date.now() + 4000;
+    if (!follow) return;
+    heldUntil.current = Date.now() + 4000;
+    clearTimeout(release.current);
+
+    release.current = window.setTimeout(() => {
+      heldUntil.current = 0;
+      setReleased((n) => n + 1);
+    }, 4000);
   };
+
+  useEffect(() => () => clearTimeout(release.current), []);
 
   useEffect(() => {
     const el = list.current;
 
     if (!follow || !el || el.classList.contains('reordering') || Date.now() < heldUntil.current) return;
+    const mark = `${currentKey}:${at}`;
+
+    if (!first.current && released && mark === followed.current) return;
+    followed.current = mark;
     const top = Math.max(0, at - 1) * H;
     const jump = first.current || reduced() || Math.abs(top - el.scrollTop) > el.clientHeight;
 
@@ -141,7 +157,9 @@ function TrackList({
     if (at < 0) return;
     if (jump) el.scrollTo({ top, behavior: 'instant' });
     else stop.current = glide(el, top);
-  }, [follow, currentKey, at, list]);
+
+    return () => stop.current();
+  }, [follow, currentKey, at, list, released]);
 
   function menuAt(e: MouseEvent, i: number) {
     if (!onmenu) return;

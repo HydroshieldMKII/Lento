@@ -2,19 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { checkSignIn, startSignIn, type Cfg, type Pin, type Server } from '../../api';
 
 type Phase =
-  { at: 'idle' } | { at: 'waiting'; pin: Pin } | { at: 'choosing'; servers: Server[] } | { at: 'connecting'; name: string } | { at: 'error'; text: string };
+  | { at: 'idle' }
+  | { at: 'waiting'; pin: Pin; trouble?: string }
+  | { at: 'choosing'; servers: Server[] }
+  | { at: 'connecting'; name: string }
+  | { at: 'error'; text: string };
 
 const EVERY = 2000;
 const GIVE_UP = 5 * 60 * 1000;
 const now = () => Date.now();
+const refused = (error: string) => /answered 40[134]|answered 410|not a sign-in code/.test(error);
 
-type Props = { onsave: (c: Cfg) => Promise<string | null>; onstart: () => void };
+type Props = { onsave: (c: Cfg, live: () => boolean) => Promise<string | null>; onstart: () => void };
 
 export default function SignIn({ onsave, onstart }: Props) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [starting, setStarting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(0);
+  const chosen = useRef(0);
 
   const stop = () => {
     live.current++;
@@ -26,12 +32,13 @@ export default function SignIn({ onsave, onstart }: Props) {
   async function connect(server: Server) {
     stop();
     const run = live.current;
+    const pick = ++chosen.current;
 
     setPhase({ at: 'connecting', name: server.name });
     let last = 'it has no secure address';
 
     for (const url of server.uris) {
-      last = (await onsave({ url, token: server.token })) ?? '';
+      last = (await onsave({ url, token: server.token }, () => pick === chosen.current)) ?? '';
       if (run !== live.current) return;
 
       if (!last) {
@@ -62,10 +69,21 @@ export default function SignIn({ onsave, onstart }: Props) {
         const servers = await checkSignIn(pin.id, pin.code);
 
         if (run !== live.current) return;
+
         if (servers) found(servers);
-        else poll(pin, run, until, failed);
+        else {
+          if (failed) setPhase({ at: 'waiting', pin });
+          poll(pin, run, until);
+        }
       } catch (error) {
-        if (run === live.current) poll(pin, run, until, String(error));
+        if (run !== live.current) return;
+        const text = String(error);
+
+        if (refused(text)) setPhase({ at: 'error', text: `Sign-in failed: ${text}` });
+        else {
+          setPhase({ at: 'waiting', pin, trouble: text });
+          poll(pin, run, until, text);
+        }
       }
     }, EVERY);
   }
@@ -92,6 +110,7 @@ export default function SignIn({ onsave, onstart }: Props) {
   }
 
   const cancel = () => {
+    chosen.current++;
     stop();
     setPhase({ at: 'idle' });
   };
@@ -127,6 +146,7 @@ export default function SignIn({ onsave, onstart }: Props) {
       </div>
       {phase.at === 'waiting' && (
         <>
+          {phase.trouble && <p className="help form-error">Having trouble reaching plex.tv ({phase.trouble}). Still trying…</p>}
           <p className="help">Browser did not open? Open this link yourself:</p>
           <p className="signin-url">{phase.pin.url}</p>
         </>

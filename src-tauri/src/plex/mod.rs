@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
-pub use art::{Server, cached_art, cover, image_type, is_cover_of, key, prune_art};
+pub use art::{Server, cached_art, cover, disk_art, image_type, is_cover_of, key, prune_art};
 
 const CONNECT: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(30);

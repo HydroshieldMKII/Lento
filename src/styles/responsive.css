@@ -170,13 +170,6 @@
     animation-name: fade;
     transform: none;
   }
-  .np-cover > :is(.art, .pulse) {
-    transform: none !important;
-    animation-name: fade;
-  }
-  .np-cover:active > :is(.art, .pulse) {
-    scale: none;
-  }
   .lyrics .dots,
   footer {
     transition-property: opacity, background-color, border-color;

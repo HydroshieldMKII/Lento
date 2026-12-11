@@ -1,13 +1,43 @@
 import { onlineManager, QueryObserver, type QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { createElement, useContext, useLayoutEffect, useRef } from 'react';
 import type { Loaded, Route } from '../api';
+import type { Anchor } from './scroll';
 
 const loadArtists = vi.fn();
 const loadPlaylists = vi.fn();
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), loadArtists, loadPlaylists }));
 
-const { anchorOf, scrollToAnchor } = await import('./scroll');
+const { AnchorContext, anchorOf, scrollToAnchor, useScrollAnchor } = await import('./scroll');
+
+function Register({ list }: { list: Anchor }) {
+  useScrollAnchor(list);
+
+  return null;
+}
+
+const { AppProvider, useApp, useAppStore } = await import('./provider');
+const { useNavigation } = await import('./nav');
+
+type Seen = { nav: ReturnType<typeof useNavigation>; slot: { current: Anchor | null } | null; app: ReturnType<typeof useAppStore> };
+
+function Page({ list, onready, shown = false }: { list: Anchor; onready: (s: Seen) => void; shown?: boolean }) {
+  const main = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const open = useApp((s) => 'playlist' in s.route);
+  const nav = useNavigation(main, heading, false);
+  const slot = useContext(AnchorContext);
+  const app = useAppStore();
+
+  useLayoutEffect(() => {
+    onready({ nav, slot, app });
+  });
+
+  return open || shown ? createElement(Register, { list }) : null;
+}
+
 const { createQueryClient, forgetLibrary, libraryQuery, persistLibrary, viewOf } = await import('./library');
 const loaded = { kind: 'artists', title: 'x', items: [] } as unknown as Loaded;
 
@@ -194,11 +224,67 @@ describe('scroll anchor', () => {
     expect(anchorOf(main, list)).toBe(0);
     main.scrollTop = 40;
     expect([anchorOf(main, list), anchorOf(main, null)]).toEqual([7, 0]);
-    scrollToAnchor(main, 7, list);
+    scrollToAnchor(main, 7, { current: list });
     expect([list.scrollTo.mock.calls, main.scrollTop]).toEqual([[[7]], 40]);
-    scrollToAnchor(main, 0, list, 300);
+    scrollToAnchor(main, 0, { current: list }, 300);
     expect(main.scrollTop).toBe(300);
-    scrollToAnchor(main, -1, list, 300);
+    scrollToAnchor(main, -1, { current: list }, 300);
     expect(main.scrollTop).toBe(0);
+  });
+
+  const page = (list: Anchor, shown = false) => {
+    let seen: Seen | undefined;
+
+    const ui = (on: boolean) => createElement(AppProvider, null, createElement(Page, { list, shown: on, onready: (s) => void (seen = s) }));
+
+    const view = render(ui(shown));
+
+    return { seen: () => seen!, show: () => view.rerender(ui(true)) };
+  };
+
+  it('does not carry a row still waiting for one page onto the next page opened', () => {
+    const list = { anchor: () => 0, scrollTo: vi.fn() };
+    const { seen } = page(list);
+
+    scrollToAnchor(document.createElement('main'), 400, seen().slot);
+    act(() => seen().nav.go({ playlist: { ratingKey: 'p9', title: 'Other' } }));
+
+    expect(list.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('keeps a waiting row through actions that stay on the page', () => {
+    const list = { anchor: () => 0, scrollTo: vi.fn() };
+    const { seen, show } = page(list);
+
+    scrollToAnchor(document.createElement('main'), 400, seen().slot);
+    act(() => seen().nav.back());
+    act(() => seen().nav.openNow());
+    show();
+
+    expect(list.scrollTo.mock.calls).toEqual([[400]]);
+  });
+
+  it('drops a waiting row when the list is filtered before it loads', () => {
+    const list = { anchor: () => 0, scrollTo: vi.fn() };
+    const { seen, show } = page(list);
+
+    scrollToAnchor(document.createElement('main'), 400, seen().slot);
+    act(() => seen().app.setState({ gridQuery: 'x' }));
+    show();
+
+    expect(list.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('scrolls a list that is still loading to its row once it registers', () => {
+    const main = document.createElement('main');
+    const slot = { current: null as Anchor | null };
+    const list = { anchor: () => 0, scrollTo: vi.fn() };
+    const ui = (on: boolean) => createElement(AnchorContext, { value: slot }, on ? createElement(Register, { list }) : null);
+    const view = render(ui(false));
+
+    scrollToAnchor(main, 400, slot);
+    expect(main.scrollTop).toBe(0);
+    view.rerender(ui(true));
+    expect(list.scrollTo.mock.calls).toEqual([[400]]);
   });
 });

@@ -44,12 +44,12 @@ fn volume(p: State<'_, Player>, volume: f32) {
     p.set_volume(volume);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn status(p: State<'_, Player>) -> Status {
     p.status()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn audio_info(p: State<'_, Player>) -> player::AudioInfo {
     p.audio_info()
 }
@@ -57,11 +57,6 @@ fn audio_info(p: State<'_, Player>) -> player::AudioInfo {
 #[tauri::command]
 fn set_output_device(p: State<'_, Player>, id: Option<String>) {
     p.set_device(id);
-}
-
-#[tauri::command]
-fn levels(p: State<'_, Player>) -> player::Levels {
-    p.levels()
 }
 
 #[tauri::command(async)]
@@ -92,13 +87,6 @@ fn main() {
                 Err(e) => log::log(format!("no data folder, every install shares one client id: {e}")),
             }
             if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "linux")]
-                let _ = window.with_webview(|view| {
-                    use webkit2gtk::{SecurityManagerExt, WebContextExt, WebViewExt};
-                    if let Some(security) = view.inner().context().and_then(|c| c.security_manager()) {
-                        security.register_uri_scheme_as_cors_enabled("art");
-                    }
-                });
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     let _ = window.show();
@@ -133,7 +121,6 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
             audio_info,
             set_output_device,
             audio_devices,
-            levels,
             log::logs,
             media::media_track,
             media::media_state

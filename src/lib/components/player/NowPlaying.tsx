@@ -2,18 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readPref, writePref, type Panel } from '../../prefs';
 import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
-import { usePlayer } from '../../app/provider';
-import { trackOf } from '../../player/player';
 import { useBodyClass } from '../../hooks/useBodyClass';
-import { useLevels } from '../../hooks/useLevels';
-import { useLinger } from '../../hooks/useLinger';
-import { useVisible } from '../../hooks/useVisible';
 import { easing, ms, reduced } from '../../ui';
 import Art from '../layout/Art';
 import Icon from '../layout/Icon';
 import TrackList from '../library/TrackList';
 import Lyrics from './Lyrics';
-import Pulse from './Pulse';
 import type { QueueProps } from './Queue';
 import TrackLink from './TrackLink';
 
@@ -126,38 +120,6 @@ function useBackdrop(art: string | undefined) {
   return { backdrop: ref, over };
 }
 
-function Cover({ art }: { art: string | undefined }) {
-  const { served } = useShared();
-  const [open, setOpen] = useState(() => readPref('np-visual'));
-  const [style] = useState(() => readPref('np-style'));
-  const [detail] = useState(() => readPref('np-detail'));
-  const kept = useLinger(open, ms('--cross', 450));
-  const playing = usePlayer((s) => !s.status.paused && trackOf(s) != null);
-  const settling = useLinger(playing, 600);
-  const visible = useVisible();
-  const live = open && visible && settling;
-  const levels = useLevels(live, detail);
-
-  const toggle = () => {
-    setOpen(!open);
-    writePref('np-visual', !open);
-  };
-
-  return (
-    <button
-      type="button"
-      className={open ? 'np-cover on' : 'np-cover'}
-      aria-pressed={open}
-      aria-label="Beat visual"
-      title={open ? 'Show album cover' : 'Show beat visual'}
-      onClick={toggle}
-    >
-      <Art path={art} px={640} fade={ms('--slow', 300)} />
-      {kept && <Pulse src={served && art ? coverSrc(served, art, 640) : undefined} levels={levels} mode={style} detail={detail} active={live} />}
-    </button>
-  );
-}
-
 export default function NowPlaying({
   track,
   queue,
@@ -223,7 +185,9 @@ export default function NowPlaying({
       </button>
       <section className="np" aria-label="Now playing" inert={closing}>
         <div className="np-now" ref={nowRef}>
-          <Cover art={art} />
+          <div className="np-cover">
+            <Art path={art} px={640} fade={ms('--slow', 300)} />
+          </div>
           <h2 key={`t${track.ratingKey}`} className="swap">
             {track.title ?? ''}
           </h2>

@@ -61,12 +61,11 @@ pub(super) struct Fade {
     pub(super) gain: f32,
     pub(super) volume: f32,
     pub(super) last: Vec<f32>,
-    pub(super) tap: Option<rtrb::Producer<f32>>,
 }
 
 impl Fade {
     pub(super) fn new(sh: &Shared, channels: usize) -> Self {
-        Self { gain: 0.0, volume: f32::from_bits(sh.volume.load(Relaxed)), last: vec![0.0; channels], tap: None }
+        Self { gain: 0.0, volume: f32::from_bits(sh.volume.load(Relaxed)), last: vec![0.0; channels] }
     }
 }
 
@@ -112,12 +111,6 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
         chunk.commit_all();
     }
     out[end..].fill(0.0);
-    if let Some(tap) = fade.tap.as_mut() {
-        let room = tap.slots();
-        for frame in out[..end].chunks_exact(channels).take(room) {
-            let _ = tap.push(frame.iter().sum::<f32>() / channels as f32);
-        }
-    }
     let volume = f32::from_bits(sh.volume.load(Relaxed));
     if volume.to_bits() != 1f32.to_bits() || fade.volume.to_bits() != 1f32.to_bits() {
         let slope = (volume - fade.volume) / (end / channels).max(1) as f32;

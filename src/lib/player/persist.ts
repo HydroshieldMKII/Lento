@@ -31,7 +31,8 @@ export function persistPlayer(store: PlayerStore) {
 
     if (!prev) return;
 
-    const queue = changed('source', 'from', 'order', 'origin') || (state.current == null) !== (prev.current == null);
+    const lost = state.current == null && state.status.error != null;
+    const queue = !lost && (changed('source', 'from', 'order', 'origin') || (state.current == null) !== (prev.current == null));
 
     if (queue) {
       const saved = state.saved();
@@ -42,7 +43,7 @@ export function persistPlayer(store: PlayerStore) {
     if (state.current != null && (queue || changed('current'))) writePref('current', state.current);
     const { position, paused } = state.status;
 
-    if (changed('current') || paused !== prev.status.paused || Math.abs(position - lastAt) >= 5) {
+    if (!lost && (changed('current') || paused !== prev.status.paused || Math.abs(position - lastAt) >= 5)) {
       lastAt = position;
       writePref('at', position);
     }

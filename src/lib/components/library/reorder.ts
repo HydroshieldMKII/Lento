@@ -17,6 +17,8 @@ export function useReorder(n: number, rowHeight: number, onmove?: (from: number,
   const swallow = useRef(false);
   const active = drag != null;
 
+  useEffect(() => () => disarm(armed), []);
+
   useEffect(() => {
     if (!active) return;
 

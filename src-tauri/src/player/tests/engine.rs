@@ -339,6 +339,42 @@ fn a_track_the_decoder_gives_up_on_is_logged_and_the_next_one_plays() {
 }
 
 #[test]
+fn a_queue_edit_stops_a_run_of_skips_through_the_old_queue() {
+    let mut files = serve_files(vec![super::silence(8_000, 0.1), b"junk".repeat(64), b"more junk".repeat(64), super::silence(8_000, 0.1)]);
+    files[0] = "http://10.0.0.2:32400/unused.wav".into();
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = files.clone();
+    e.dec = Some(open_decoder(Box::new(Cursor::new(wav(8_000, 16, 2, &[]))), 0.0).unwrap());
+    tx.send(Cmd::Queue { urls: files, index: 0, at: 0.0 }).unwrap();
+    e.decode();
+    assert!(e.next_cmd.is_some(), "the edit waited behind the skips");
+    assert!(e.dec.is_none(), "the old queue played on");
+}
+
+#[test]
+fn repeat_one_tries_a_track_that_cannot_play_only_once() {
+    let junk = serve_files(vec![b"junk".repeat(64)]).remove(0);
+    let mut e = engine(&vec![junk.as_str(); 20], 0);
+    e.sh.repeat.store(2, SeqCst);
+    e.dec = Some(open_decoder(Box::new(Cursor::new(wav(8_000, 16, 2, &[]))), 0.0).unwrap());
+    e.decode();
+    assert_eq!(e.silent_run, 1, "the same broken track was tried again and again");
+    assert!(e.sh.error.lock().unwrap().is_some());
+}
+
+#[test]
+fn a_broken_file_is_logged_even_while_a_command_waits() {
+    let mut e = engine(&["http://10.0.0.2:32400/library/busy-check.flac"], 0);
+    let mut d = open_decoder(Box::new(Cursor::new(wav(44_100, 16, 1, &[0; 4000]))), 0.0).unwrap();
+    d.channels = 2;
+    e.dec = Some(d);
+    e.sh.cmds.store(1, SeqCst);
+    e.decode();
+    assert!(crate::log::logs().iter().any(|l| l.text.starts_with("could not decode the rest of /library/busy-check.flac")));
+}
+
+#[test]
 fn an_output_error_from_the_device_thread_is_logged_by_the_engine() {
     let mut e = engine(&["a"], 0);
     *e.sh.notice.lock().unwrap() = Some(cpal::Error::with_message(cpal::ErrorKind::Xrun, "notice-check xrun"));
@@ -374,4 +410,60 @@ fn a_queue_edit_that_keeps_the_track_forgets_an_interrupted_open() {
     tx.send(Cmd::Device(Some("other".into()))).unwrap();
     e.step();
     assert!(e.dec.is_some(), "a device change restarted another track");
+}
+
+#[test]
+fn a_skip_during_a_stalled_download_is_not_logged_as_a_broken_file() {
+    use std::time::{Duration, Instant};
+    let file = wav(44_100, 16, 2, &vec![0; 44_100 * 4 * 2]);
+    let half = file.len() / 2;
+    let url = super::serve(file.len(), vec![(Duration::ZERO, file[..half].to_vec()), (Duration::from_secs(3), file[half..].to_vec())]);
+    let url = url.replace("f.wav", "stalled.wav");
+    let mut e = engine(&[&url], 0);
+    e.open(0, 0.0).unwrap();
+    let sh = e.sh.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        sh.cmds.store(1, SeqCst);
+    });
+    let t = Instant::now();
+    while e.dec.is_some() && t.elapsed() < Duration::from_secs(2) {
+        e.decode();
+        e.pending.clear();
+    }
+    assert!(!crate::log::logs().iter().any(|l| l.text.contains("stalled.wav")), "a skip is not a decode failure");
+}
+
+#[test]
+fn a_queue_edit_while_the_output_reopens_for_the_next_rate_plays_the_next_track() {
+    reopen_with_queue_edit(false);
+}
+
+#[test]
+fn a_queue_edit_while_the_output_reopens_skips_a_next_track_that_cannot_play() {
+    reopen_with_queue_edit(true);
+}
+
+fn reopen_with_queue_edit(broken: bool) {
+    let mut files = serve_files(vec![super::silence(8_000, 0.2), super::silence(16_000, 0.2), b"not audio".repeat(64)]);
+    let junk = files.pop().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut e = Engine::new(rx, Arc::new(Shared::default()), |sh, r, c| Ok(fake_device(sh, r, c)));
+    e.queue = vec![files[0].clone()];
+    e.open(0, 0.0).unwrap();
+    while e.dec.is_some() || !e.pending.is_empty() {
+        e.step();
+    }
+    let written = e.written;
+    until("the first track to play out", || e.sh.played.load(SeqCst) >= written);
+    e.queue = files.clone();
+    e.sh.end.store(u64::MAX, Relaxed);
+    e.dec = Some(open_decoder(Box::new(Cursor::new(wav(8_000, 16, 2, &[]))), 0.0).unwrap());
+    let edited = if broken { vec![files[0].clone(), junk, files[1].clone()] } else { files };
+    let want = edited.len() - 1;
+    tx.send(Cmd::Queue { urls: edited, index: 0, at: 0.1 }).unwrap();
+    e.decode();
+    e.step();
+    assert_eq!(e.sh.marks.lock().unwrap().iter().map(|m| m.index).collect::<Vec<_>>(), [want], "the first track played again");
+    assert_eq!(*e.sh.error.lock().unwrap(), None);
 }

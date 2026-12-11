@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { serve, state, track } from '../../test/plex';
 import { createPlayerStore } from '../player/player';
+import { usePlayerSync } from '../player/sync';
 import { AppProvider } from '../app/provider';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createElement, useLayoutEffect, type ReactElement } from 'react';
@@ -187,6 +188,20 @@ describe('Sidebar', () => {
     expect(onnav).toHaveBeenCalledWith('history');
     expect(onsettings).toHaveBeenCalledOnce();
   });
+
+  it('shows the new playlist cover, never the old one, when the queue starts from another playlist', () => {
+    const store = createPlayerStore(() => null);
+    const from = (ratingKey: string) => ({ ratingKey, title: ratingKey, composite: `/comp/${ratingKey}` });
+
+    store.setState({ origin: from('p1') });
+    const sidebar = createElement(Sidebar, { root: 'albums', settings: false, inert: false, onnav: vi.fn(), onsettings: vi.fn(), onopen: vi.fn() });
+
+    render(createElement(AppProvider, { store, children: createElement(SharedContext, { value: { cfg, served: cfg } }, sidebar) }));
+    fireEvent.load(document.querySelector('.origin img')!);
+    act(() => store.setState({ origin: from('p3') }));
+
+    expect(document.querySelectorAll('.origin img')).toHaveLength(1);
+  });
 });
 
 describe('TrackList', () => {
@@ -236,25 +251,33 @@ describe('TrackList', () => {
     expect(document.querySelector('.q')?.textContent).toBe('FLAC · 1411 kbps');
   });
 
-  it('holds off following the playing track for a while after the user scrolls the list', () => {
+  it('holds off following the playing track after the user scrolls the list, then catches up when the hold ends', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
     const tracks = Array.from({ length: 500 }, (_, i) => track(String(i)));
 
     const ui = (currentKey: string) =>
       createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey, currentIndex: null, onplay: () => {}, follow: true }));
 
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-
-    onTestFinished(() => now.mockRestore());
     const view = render(ui('3'));
     const list = screen.getByRole('list');
     const scrolled = vi.spyOn(list, 'scrollTo');
 
     fireEvent.wheel(list);
     view.rerender(ui('200'));
+    vi.setSystemTime(Date.now() - 60_000);
+    act(() => void vi.advanceTimersByTime(3000));
     expect(scrolled).not.toHaveBeenCalled();
-    now.mockReturnValue(1_005_000);
-    view.rerender(ui('300'));
+    act(() => void vi.advanceTimersByTime(1100));
     expect(scrolled).toHaveBeenCalled();
+    scrolled.mockClear();
+    fireEvent.wheel(list);
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(scrolled).not.toHaveBeenCalled();
   });
 
   it('hides the date column only where the list has no column headers', () => {
@@ -376,20 +399,28 @@ describe('TrackList', () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  it('keeps scrolling while a dragged row is held at the edge of the list', async () => {
+  const dragToEdge = () => {
     const tracks = Array.from({ length: 50 }, (_, i) => track(String(i)));
 
-    render(createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, onmove: () => {} })));
+    const view = render(
+      createElement(AppProvider, null, createElement(TrackList, { tracks, currentKey: null, currentIndex: null, onplay: () => {}, onmove: () => {} })),
+    );
 
     const rect = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockReturnValue({ top: 0, bottom: 200, height: 200, left: 0, right: 400, width: 400 } as DOMRect);
 
-    const frames = vi.spyOn(window, 'requestAnimationFrame');
     const row = screen.getAllByRole('listitem')[1]!.querySelector('.row')!;
 
     fireEvent.pointerDown(row, { button: 0, clientY: 100 });
     fireEvent.pointerMove(row, { buttons: 1, clientY: 190 });
+
+    return { view, rect, row };
+  };
+
+  it('keeps scrolling while a dragged row is held at the edge of the list', async () => {
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+    const { rect, row } = dragToEdge();
     const asked = frames.mock.calls.length;
 
     await new Promise(requestAnimationFrame);
@@ -400,6 +431,20 @@ describe('TrackList', () => {
     document.documentElement.scrollTop = 0;
     rect.mockRestore();
     frames.mockRestore();
+  });
+
+  it('stops scrolling at the edge once the list goes away mid-drag', async () => {
+    const { view, rect } = dragToEdge();
+
+    await new Promise(requestAnimationFrame);
+    view.unmount();
+    const at = document.documentElement.scrollTop;
+
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    expect(document.documentElement.scrollTop).toBe(at);
+    document.documentElement.scrollTop = 0;
+    rect.mockRestore();
   });
 
   it('registers its anchor only when it is the main list', async () => {
@@ -841,11 +886,6 @@ describe('feedback styles', () => {
     expect(ring).toContain('mask-image: none;');
   });
 
-  it('keeps the Now Playing shadow on the layers that scale when pressed', () => {
-    expect(block(nowPlayingCss, '.np-cover')).not.toContain('box-shadow');
-    expect(block(nowPlayingCss, '.np-cover > :is(.art, .pulse)')).toContain('box-shadow: var(--shadow);');
-  });
-
   it('waits before showing that playlists are loading in the add dialog', () => {
     expect(block(overlaysCss, '.dialog-list.loading .dialog-note')).toContain('animation: fade var(--medium) 0.4s backwards;');
   });
@@ -888,14 +928,14 @@ describe('feedback styles', () => {
     expect(libraryCss).not.toMatch(/\.eq i:nth-child\(\d\) \{[^}]*--rest/);
   });
 
-  it('spaces the visual preview from the settings rows around it', () => {
-    expect(block(playerCss, '.visual-preview')).toContain('margin-block: 8px;');
+  it('leaves the Now Playing cover as it is on hover and press, with no brightening or shrinking', () => {
+    expect(nowPlayingCss + responsiveCss).not.toMatch(/\.np-cover:(hover|active)[^{]*\{[^}]*(scale|filter)/);
   });
 
-  it('gives the Now Playing cover hover and press feedback in both modes, pressing in place', () => {
-    expect(block(nowPlayingCss, '.np-cover:hover:not(:active) > :is(.art, .pulse)')).toContain('filter: brightness(1.08);');
-    expect(block(nowPlayingCss, '.np-cover:active > :is(.art, .pulse)')).toContain('scale: 0.985;');
-    expect(block(nowPlayingCss, '.np-cover:active')).toBe('');
+  it('keeps the player bar on one stacked, composited layer, so closing Now Playing does not repaint it', () => {
+    expect(block(`\n${playerCss}`, 'footer')).toContain('z-index: 11;');
+    expect(block(`\n${playerCss}`, 'footer')).toContain('will-change: transform;');
+    expect(nowPlayingCss).not.toContain('body.now-playing footer');
   });
 });
 
@@ -920,5 +960,24 @@ describe('Boundary', () => {
     expect(['queue', 'current', 'at'].map((k) => localStorage.getItem(k))).toEqual([null, null, null]);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+});
+
+describe('player sync', () => {
+  it('checks the player every half second while playing and every two seconds while paused', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const store = createPlayerStore(() => null);
+    const poll = vi.fn(async () => {});
+
+    store.setState({ poll, status: { ...store.getState().status, paused: true } });
+    const Sync = () => (usePlayerSync(), null);
+
+    render(createElement(AppProvider, { store, children: createElement(Sync) }));
+    act(() => void vi.advanceTimersByTime(4000));
+    expect(poll).toHaveBeenCalledTimes(2);
+    act(() => store.setState({ status: { ...store.getState().status, paused: false } }));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(poll).toHaveBeenCalledTimes(4);
   });
 });

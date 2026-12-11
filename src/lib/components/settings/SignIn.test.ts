@@ -12,7 +12,7 @@ const servers = [
 let answer: unknown;
 let checks: number;
 
-const onsave = vi.fn<(c: { url: string; token: string }) => Promise<string | null>>(async () => null);
+const onsave = vi.fn<(c: { url: string; token: string }, live: () => boolean) => Promise<string | null>>(async () => null);
 
 const onstart = vi.fn();
 
@@ -121,7 +121,7 @@ describe('SignIn', () => {
     click('Work');
     await wait(0);
 
-    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' }, expect.any(Function));
   });
 
   it('reports an account without servers', async () => {
@@ -144,6 +144,33 @@ describe('SignIn', () => {
     expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
   });
 
+  it('cancelling while connecting stops the server switch', async () => {
+    let done: (v: string | null) => void = () => {};
+
+    onsave.mockImplementationOnce(() => new Promise((r) => (done = r)));
+    answer = [servers[1]];
+    await begin();
+    await wait(2000);
+    click('Cancel');
+    done(null);
+    await wait(0);
+
+    expect(onsave.mock.calls[0]?.[1]()).toBe(false);
+    expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
+  });
+
+  it('lets a connection finish when Settings closes mid-way', async () => {
+    onsave.mockImplementationOnce(() => new Promise(() => {}));
+    answer = [servers[1]];
+    const view = render(createElement(SignIn, { onsave, onstart }));
+
+    click('Sign in with Plex');
+    await wait(2000);
+    view.unmount();
+
+    expect(onsave.mock.calls[0]?.[1]()).toBe(true);
+  });
+
   it('gives up after five minutes', async () => {
     await begin();
     await wait(5 * 60 * 1000 + 2000);
@@ -160,7 +187,30 @@ describe('SignIn', () => {
     expect(screen.getByRole('status').textContent).toBe('Waiting for you to sign in in your browser…');
     await wait(2000);
 
-    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' }, expect.any(Function));
+  });
+
+  it('says it has trouble reaching plex.tv while it keeps trying, and drops it once a check gets through', async () => {
+    await begin();
+    vi.mocked(invoke).mockRejectedValueOnce('plex.tv answered 408 Request Timeout');
+    await wait(2000);
+
+    expect(screen.getByText('Having trouble reaching plex.tv (plex.tv answered 408 Request Timeout). Still trying…')).toBeTruthy();
+    await wait(2000);
+
+    expect(screen.queryByText(/Having trouble/)).toBeNull();
+  });
+
+  it('stops at once when plex.tv refuses the sign-in code', async () => {
+    await begin();
+    vi.mocked(invoke).mockRejectedValueOnce('plex.tv answered 404 Not Found');
+    await wait(2000);
+    const before = checks;
+
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in failed: plex.tv answered 404 Not Found');
+    await wait(10_000);
+
+    expect(checks).toBe(before);
   });
 
   it('shows the last failed check when the time runs out', async () => {

@@ -17,6 +17,19 @@ const saveToken = async (token: string) => {
   await screen.findByText('Connection successful');
 };
 
+const startWithSignIn = async (held?: Promise<void>) => {
+  await start();
+  const plex = vi.mocked(invoke).getMockImplementation()!;
+
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === 'signin_start') return { id: 1, code: 'ab', url: 'https://app.plex.tv/auth#ab' };
+    if (cmd === 'signin_check') return [{ name: 'Home', token: 'tk', uris: ['http://plex'] }];
+    if ((args as { token?: string } | undefined)?.token === 'tk') await held;
+
+    return plex(cmd, args);
+  });
+};
+
 beforeEach(() => {
   serve();
   localStorage.clear();
@@ -139,6 +152,25 @@ describe('staying in Settings', () => {
     expect(screen.queryByText('Connection successful')).toBeNull();
   });
 
+  it('lets a manual save win over a sign-in that answers later', async () => {
+    let release = () => {};
+
+    const held = new Promise<void>((r) => (release = r));
+
+    await startWithSignIn(held);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Plex' }));
+    await screen.findByText('Connecting to Home…', {}, { timeout: 4000 });
+    fireEvent.input(screen.getByLabelText('Plex token'), { target: { value: 'second' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!);
+    await screen.findByText('Connection successful');
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(readPref('cfg')).toEqual({ url: 'http://plex', token: 'second' });
+    expect(screen.getByLabelText<HTMLInputElement>('Plex token').value).toBe('second');
+  });
+
   it('shows success in place of the manual-entry hint, so typing afterwards does not move the fields', async () => {
     await start();
     await saveToken('new');
@@ -150,16 +182,7 @@ describe('staying in Settings', () => {
   });
 
   it('clears an earlier error when a sign-in connects', async () => {
-    await start();
-    const plex = vi.mocked(invoke).getMockImplementation()!;
-
-    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
-      if (cmd === 'signin_start') return { id: 1, code: 'ab', url: 'https://app.plex.tv/auth#ab' };
-      if (cmd === 'signin_check') return [{ name: 'Home', token: 'tk', uris: ['http://plex'] }];
-
-      return plex(cmd, args);
-    });
-
+    await startWithSignIn();
     state.fail = /^\/$/;
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.submit(screen.getByRole('button', { name: 'Save' }).closest('form')!);

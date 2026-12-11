@@ -16,6 +16,16 @@ const openMix = async () => {
   await screen.findByText('Song 1');
 };
 
+const removeOutsideTheList = async () => {
+  const player = createPlayerStore(() => cfg);
+  const store = createAppStore(cfg, player);
+  const editor = createEditor(store, player, new QueryClient());
+
+  await editor.removeTrack({ ratingKey: 'p1', title: 'Mix' }, { ratingKey: '1', title: 'Song 1', playlistItemID: 11 });
+
+  return store;
+};
+
 const menuItem = (name: string) => screen.getByRole('menuitem', { name });
 
 describe('App editing', () => {
@@ -99,18 +109,23 @@ describe('App editing', () => {
   });
 
   it('drops the Undo of a removal once another server is signed in', async () => {
-    const player = createPlayerStore(() => cfg);
-    const store = createAppStore(cfg, player);
-    const editor = createEditor(store, player, new QueryClient());
-    const playlist = { ratingKey: 'p1', title: 'Mix', playlistType: 'audio' };
-
-    await editor.removeTrack(playlist, { ratingKey: '1', title: 'Song 1', playlistItemID: 11 });
+    const store = await removeOutsideTheList();
     const undo = store.getState().undo!;
 
     store.setState({ cfg: { url: 'http://other', token: 't' } });
     undo();
     await new Promise((r) => setTimeout(r, 20));
     expect(plexCalls().filter((c) => String(c.args.url).startsWith('http://other'))).toEqual([]);
+  });
+
+  it('puts a removed track back at the end when its old place in the list is unknown', async () => {
+    const store = await removeOutsideTheList();
+
+    store.getState().undo!();
+    await waitFor(() => expect(plexCalls('PUT')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(plexCalls('PUT').map((c) => String(c.args.url))).toEqual([expect.stringMatching(/\/playlists\/p1\/items\?uri=/)]);
   });
 
   it('removes a track from the playlist and reports a failure', async () => {
@@ -219,6 +234,20 @@ describe('App editing', () => {
     fireEvent.pointerDown(again);
     fireEvent.click(again, { clientX: 20, clientY: 20 });
     expect(again.classList.contains('closing')).toBe(true);
+  });
+
+  it('opens a dialog right after another closes with its own name, not the one typed before', async () => {
+    await openMix();
+    fireEvent.click(screen.getByRole('button', { name: 'Playlist options' }));
+    fireEvent.click(menuItem('Rename…'));
+    const first = await screen.findByLabelText<HTMLInputElement>('Name');
+    const title = first.value;
+
+    fireEvent.input(first, { target: { value: 'Draft' } });
+    fireEvent(first.closest('dialog')!, new Event('cancel', { cancelable: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Playlist options' }));
+    fireEvent.click(menuItem('Rename…'));
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe(title);
   });
 
   it('renames and deletes a playlist from its options', async () => {

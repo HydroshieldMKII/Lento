@@ -27,12 +27,13 @@ pub(super) struct Engine {
     pub(super) pending: Vec<f32>,
     pub(super) written: u64,
     pub(super) next_cmd: Option<Cmd>,
-    silent_run: usize,
+    pub(super) silent_run: usize,
     carry: Option<Resampler>,
     handling: bool,
     drained: bool,
-    opening: Option<(usize, f64)>,
+    pub(super) opening: Option<(usize, f64)>,
     logged: Option<(String, Instant)>,
+    unplayable: bool,
 }
 
 impl Engine {
@@ -55,6 +56,7 @@ impl Engine {
             drained: false,
             opening: None,
             logged: None,
+            unplayable: false,
         }
     }
 
@@ -106,8 +108,7 @@ impl Engine {
                         && let Some(i) = self.following()
                     {
                         self.sh.end.store(u64::MAX, Relaxed);
-                        let r = self.open(i, 0.0);
-                        self.report(r);
+                        self.advance(i);
                     }
                 } else {
                     let at = self.heard_at(&urls, index).unwrap_or(at);
@@ -267,7 +268,13 @@ impl Engine {
             }
             r => r,
         }
-        .map_err(|e| dl.buf.lock().unwrap().error.clone().map_or(e, |d| format!("download failed: {d}")))?;
+        .map_err(|e| {
+            if let Some(d) = dl.buf.lock().unwrap().error.clone() {
+                return format!("download failed: {d}");
+            }
+            self.unplayable = true;
+            e
+        })?;
         dec.dl = Some(dl);
         let channels = dec.channels.max(2);
         let fresh = self.output(dec.rate, channels)?;
@@ -308,7 +315,7 @@ impl Engine {
             return;
         }
         let failed = d.dl.as_ref().and_then(|dl| dl.buf.lock().unwrap().error.clone()).map(|e| format!("download failed: {e}"));
-        if let (None, Some(e)) = (&failed, d.failed.take()) {
+        if let (None, Some(e)) = (&failed, d.failed.take().filter(|e| !e.ends_with("interrupted"))) {
             let url = self.queue.get(self.index).map_or("", |u| u.split('?').next().unwrap_or_default());
             log(format!("could not decode the rest of /{}: {e}", url.splitn(4, '/').nth(3).unwrap_or(url)));
         }
@@ -320,11 +327,31 @@ impl Engine {
         } else if let Some(e) = failed {
             self.report(Err(e));
         } else if let (false, Some(i)) = (looping, self.following()) {
-            let r = self.open(i, 0.0);
-            self.report(r);
+            self.advance(i);
         } else {
             let tail = self.carry.take().map_or(0, |mut r| r.flush(&mut self.pending));
             self.sh.end.store(self.written + tail, Relaxed);
+        }
+    }
+
+    fn advance(&mut self, mut i: usize) {
+        loop {
+            self.unplayable = false;
+            let r = self.open(i, 0.0);
+            if self.next_cmd.is_none()
+                && let Ok(c) = self.rx.try_recv()
+            {
+                self.next_cmd = Some(self.take(c));
+            }
+            let skip = self.unplayable && self.next_cmd.is_none() && self.sh.cmds.load(SeqCst) == 0;
+            let (Err(e), true) = (&r, skip) else { return self.report(r) };
+            log(format!("skipping a track that cannot be played: {e}"));
+            self.silent_run += 1;
+            self.index = i;
+            match self.following().filter(|&n| n != i && self.silent_run < self.queue.len()) {
+                Some(n) => i = n,
+                None => return self.report(r),
+            }
         }
     }
 

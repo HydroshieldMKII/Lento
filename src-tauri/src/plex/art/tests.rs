@@ -1,8 +1,9 @@
+use std::future::Future;
 use std::io::Write;
 use std::time::{Duration, SystemTime};
 
 use super::super::serve;
-use super::{cover_bytes, fetch_cached, image_type, is_cover_of, key, prune, prune_due, reply, temp_name};
+use super::{FETCH_LIMIT, art_request, cover_bytes, fetch_cached, image_type, is_cover_of, key, prune, prune_due, reply, temp_name};
 
 fn temp(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("lento-{name}-{}", std::process::id()));
@@ -149,7 +150,7 @@ fn replies_name_the_image_type_or_404() {
     let ok = reply(Some(b"\x89PNG..".to_vec()));
     assert_eq!((ok.status().as_u16(), ok.headers()["Content-Type"].to_str().unwrap()), (200, "image/png"));
     assert!(ok.headers()["Cache-Control"].to_str().unwrap().contains("immutable"));
-    assert_eq!(ok.headers()["Access-Control-Allow-Origin"], "*", "the visual reads cover pixels");
+    assert!(ok.headers().get("Access-Control-Allow-Origin").is_none());
     assert_eq!(reply(Some(vec![0xff])).headers()["Content-Type"], "image/jpeg");
     assert_eq!(reply(None).status().as_u16(), 404);
 }
@@ -194,4 +195,47 @@ fn at_most_eight_covers_are_fetched_at_once() {
     }
     let most = most.load(SeqCst);
     assert!((2..=8).contains(&most), "{most} at once");
+}
+
+#[test]
+fn a_cover_gives_up_its_fetch_slot_long_before_other_requests_time_out() {
+    let req = art_request("http://10.0.0.2:32400/photo/:/transcode?x=1", "t").build().unwrap();
+    assert_eq!(req.timeout(), Some(&FETCH_LIMIT));
+    assert!(FETCH_LIMIT < super::super::TOTAL);
+}
+
+#[test]
+fn the_newest_cover_waiting_gets_the_next_free_fetch_slot() {
+    let gate: &'static super::Gate = Box::leak(Box::new(super::Gate::new(1)));
+    let order: &'static std::sync::Mutex<Vec<&str>> = Box::leak(Box::default());
+    let first = tauri::async_runtime::block_on(gate.take());
+    let waiter = |name: &'static str| {
+        tauri::async_runtime::spawn(async move {
+            let _slot = gate.take().await;
+            order.lock().unwrap().push(name);
+        })
+    };
+    let old = waiter("scrolled away");
+    std::thread::sleep(Duration::from_millis(50));
+    let new = waiter("on screen");
+    std::thread::sleep(Duration::from_millis(50));
+    drop(first);
+    tauri::async_runtime::block_on(async {
+        old.await.unwrap();
+        new.await.unwrap();
+    });
+    assert_eq!(*order.lock().unwrap(), ["on screen", "scrolled away"]);
+    drop(tauri::async_runtime::block_on(gate.take()));
+}
+
+#[test]
+fn a_waiting_cover_dropped_after_its_turn_came_passes_the_slot_on() {
+    let gate = super::Gate::new(1);
+    let first = tauri::async_runtime::block_on(gate.take());
+    let mut waiting = Box::pin(gate.take());
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(waiting.as_mut().poll(&mut cx).is_pending());
+    drop(first);
+    drop(waiting);
+    assert!(Box::pin(gate.take()).as_mut().poll(&mut cx).is_ready(), "the slot was lost");
 }

@@ -1,22 +1,17 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import type { Cfg } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
-import { readPref, SCALES, writePref, type Theme } from '../../prefs';
-import { DETAILS, PULSE_MODES, type Detail, type PulseMode } from '../../pulse';
+import { readPref, SCALES, type Theme } from '../../prefs';
 import { MOD } from '../../ui';
 import Icon from '../layout/Icon';
 import AudioInfo from './AudioInfo';
 import DebugLogs from './DebugLogs';
 import SignIn from './SignIn';
-import VisualPreview from './VisualPreview';
 
 type Props = {
   cfg: Cfg | null;
-  onsave: (c: Cfg) => Promise<string | null>;
+  onsave: (c: Cfg, live: () => boolean) => Promise<string | null>;
 };
-
-const STYLE_NAMES: Record<PulseMode, string> = { glow: 'Glow', halo: 'Halo', dots: 'Dots', disc: 'Disc', vhs: 'VHS' };
-const DETAIL_NAMES: Record<Detail, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
 const KEYS = [
   ['Space', 'Play or pause'],
@@ -36,30 +31,21 @@ export default function Settings({ cfg, onsave }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [style, setStyle] = useState(() => readPref('np-style'));
-
-  const [detail, setDetail] = useState(() => readPref('np-detail'));
-
-  const pickStyle = (m: PulseMode) => {
-    setStyle(m);
-    writePref('np-style', m);
-  };
-
-  const pickDetail = (d: Detail) => {
-    setDetail(d);
-    writePref('np-detail', d);
-  };
 
   const edits = useRef(0);
+  const connects = useRef(0);
   const theme = useApp((s) => s.theme);
   const scale = useApp((s) => s.scale);
   const fmt = useApp((s) => s.fmt);
   const quality = useApp((s) => s.quality);
   const { setTheme, setScale, setFmt, setQuality } = useAppStore().getState();
 
-  async function connect(c: Cfg) {
+  async function connect(c: Cfg, live = () => true) {
     const at = edits.current;
-    const failed = await onsave(c);
+    const run = ++connects.current;
+    const failed = await onsave(c, () => run === connects.current && live());
+
+    if (run !== connects.current) return null;
 
     if (at === edits.current) {
       setSaved(!failed);
@@ -78,9 +64,10 @@ export default function Settings({ cfg, onsave }: Props) {
     e.preventDefault();
     setBusy(true);
     const at = edits.current;
+    const run = connects.current + 1;
     const failed = await connect({ url: url.trim(), token: token.trim() });
 
-    if (at === edits.current) setError(failed ?? '');
+    if (at === edits.current && run === connects.current) setError(failed ?? '');
     setBusy(false);
   }
 
@@ -150,27 +137,6 @@ export default function Settings({ cfg, onsave }: Props) {
             ))}
           </select>
         </label>
-        <label className="pref">
-          Now playing visual
-          <select className="filter sort-by" value={style} onChange={(e) => pickStyle(e.target.value as PulseMode)}>
-            {PULSE_MODES.map((m) => (
-              <option key={m} value={m}>
-                {STYLE_NAMES[m]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="pref">
-          Visual detail
-          <select className="filter sort-by" value={detail} onChange={(e) => pickDetail(e.target.value as Detail)}>
-            {DETAILS.map((d) => (
-              <option key={d} value={d}>
-                {DETAIL_NAMES[d]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <VisualPreview mode={style} detail={detail} />
         <label className="pref check">
           Show audio format
           <input type="checkbox" checked={fmt} onChange={(e) => setFmt(e.currentTarget.checked)} />

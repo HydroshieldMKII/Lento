@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type RefObject
 import type { Loaded, Route } from '../api';
 import { libraryKey, libraryQuery, viewOf } from './library';
 import { useApp, useAppStore } from './provider';
-import { AnchorContext, anchorOf, scrollToAnchor } from './scroll';
+import { AnchorContext, anchorOf, forgetAnchor, scrollToAnchor } from './scroll';
 import { titleOf, type Root, type Snap } from './store';
 
 export function useLibrary() {
@@ -55,18 +55,30 @@ export function useNavigation(mainRef: RefObject<HTMLElement | null>, headingRef
     };
   }, [app, client, mainRef, headingRef, anchorRef]);
 
+  useEffect(
+    () =>
+      app.subscribe((s, p) => {
+        if (s.navId !== p.navId || s.sort !== p.sort || s.gridQuery !== p.gridQuery) forgetAnchor(anchorRef);
+      }),
+    [app, anchorRef],
+  );
+
   useLayoutEffect(() => {
     const main = mainRef.current;
 
     if (navKind === 'restore') {
       const to = restoreAnchor.current;
 
-      if (main) scrollToAnchor(main, to?.anchor ?? 0, anchorRef?.current ?? null, to?.px);
+      if (main) scrollToAnchor(main, to?.anchor ?? 0, anchorRef, to?.px);
       const { nowOpen, route } = app.getState();
 
       if (!nowOpen) ('search' in route ? searchRef.current : headingRef.current)?.focus({ preventScroll: true });
-    } else if (navKind === 'page') navigation.focusTop();
-    else if (main) main.scrollTop = 0;
+    } else {
+      forgetAnchor(anchorRef);
+      if (navKind === 'page') navigation.focusTop();
+      else if (main) main.scrollTop = 0;
+    }
+
     focusFor.current = navKind === 'open' ? navId : null;
   }, [navId, navKind, app, mainRef, headingRef, navigation, anchorRef]);
 

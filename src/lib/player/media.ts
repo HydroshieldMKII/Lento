@@ -9,7 +9,14 @@ export function mediaControls(store: PlayerStore, app: AppStore) {
     const t = trackOf(state);
     const c = app.getState().cfg;
 
-    if (!t || !c) return;
+    if (!c || !state.source.length) {
+      invoke('media_track', { title: '', artist: '', album: '', duration: null, art: null }).catch(() => {});
+
+      return;
+    }
+
+    if (!t) return;
+
     const path = trackArt(t);
 
     invoke('media_track', {
