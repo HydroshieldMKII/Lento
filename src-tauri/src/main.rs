@@ -59,6 +59,11 @@ fn set_output_device(p: State<'_, Player>, id: Option<String>) {
     p.set_device(id);
 }
 
+#[tauri::command]
+fn levels(p: State<'_, Player>) -> player::Levels {
+    p.levels()
+}
+
 #[tauri::command(async)]
 fn audio_devices() -> Vec<player::Found> {
     player::devices()
@@ -77,6 +82,19 @@ fn main() {
             plex::prune_art(app.handle());
             if let Ok(dir) = app.path().app_data_dir() {
                 plex::set_client_id(plex::load_client_id(&dir));
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                let _ = window.with_webview(|view| {
+                    use webkit2gtk::{SecurityManagerExt, WebContextExt, WebViewExt};
+                    if let Some(security) = view.inner().context().and_then(|c| c.security_manager()) {
+                        security.register_uri_scheme_as_cors_enabled("art");
+                    }
+                });
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let _ = window.show();
+                });
             }
             Ok(())
         })
@@ -107,6 +125,7 @@ fn build<R: tauri::Runtime>(builder: tauri::Builder<R>, player: Player) -> tauri
             audio_info,
             set_output_device,
             audio_devices,
+            levels,
             log::logs,
             media::media_track,
             media::media_state

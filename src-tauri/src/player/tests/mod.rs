@@ -1,6 +1,8 @@
 mod decode;
+mod device;
 mod download;
 mod engine;
+mod meter;
 mod output;
 mod player;
 mod resample;

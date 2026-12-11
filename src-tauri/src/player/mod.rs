@@ -2,6 +2,7 @@ mod decode;
 mod device;
 mod download;
 mod engine;
+mod meter;
 mod output;
 mod queue;
 mod resample;
@@ -18,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 pub use device::list as devices;
+pub use meter::Levels;
 pub use output::Output;
 pub use system::{Hardware, follow_file_rate};
 
@@ -75,6 +77,7 @@ struct Shared {
     cmds: AtomicUsize,
     repeat: AtomicU8,
     busy: AtomicUsize,
+    meter: Mutex<meter::Meter>,
 }
 
 pub struct Player {
@@ -133,6 +136,11 @@ impl Player {
             paused: self.sh.paused.load(Relaxed),
             error: self.sh.error.lock().unwrap().clone(),
         }
+    }
+
+    pub fn levels(&self) -> Levels {
+        let rate = self.sh.output.lock().unwrap().as_ref().map_or(0, |o| o.rate);
+        self.sh.meter.lock().unwrap().levels(rate, self.sh.paused.load(Relaxed), std::time::Instant::now())
     }
 
     pub fn audio_info(&self) -> AudioInfo {

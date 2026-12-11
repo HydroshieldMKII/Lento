@@ -173,3 +173,19 @@ fn the_device_plays_what_is_pushed() {
     until("the device plays it", || sh.played.load(Relaxed) == 4_800);
     assert_eq!(sh.output.lock().unwrap().as_ref().map(|o| (o.rate, o.channels)), Some((48_000, 2)));
 }
+
+#[test]
+fn fill_taps_the_played_frames_as_mono_before_the_volume() {
+    let sh = Arc::new(Shared::default());
+    sh.volume.store(0.5f32.to_bits(), Relaxed);
+    let (prod, mut cons) = ring(10, 2);
+    let mut out = Out::new(&sh, Box::new(()), prod, info(10));
+    out.push(&mut vec![0.2, 0.4, 0.6, 0.8]);
+    let (tap, mut heard) = rtrb::RingBuffer::new(1);
+    let mut f = Fade { tap: Some(tap), ..fade(1.0) };
+    let mut buf = [0.0; 4];
+    fill(&sh, &mut cons, 2, &mut buf, &mut f);
+    assert_eq!(buf, [0.1, 0.2, 0.3, 0.4], "the speakers get the volume");
+    assert!((heard.pop().unwrap() - 0.3).abs() < 1e-6, "the meter gets the full signal");
+    assert!(heard.pop().is_err(), "a full tap drops frames instead of waiting");
+}

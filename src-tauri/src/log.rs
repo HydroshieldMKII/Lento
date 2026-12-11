@@ -9,7 +9,7 @@ static LINES: Mutex<VecDeque<Line>> = Mutex::new(VecDeque::new());
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct Line {
     at: u64,
-    text: String,
+    pub(crate) text: String,
 }
 
 pub fn log(text: impl Into<String>) {

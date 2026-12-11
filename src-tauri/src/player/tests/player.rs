@@ -354,3 +354,18 @@ fn a_device_change_does_not_retry_a_track_that_crashed_the_player() {
     until("the device change", || !p.status().busy);
     assert_eq!(OPENS.load(SeqCst), 1, "the crashing track was tried again");
 }
+
+#[test]
+fn levels_read_the_meter_and_fall_quiet_while_paused() {
+    let p = player();
+    let mut tap = p.sh.meter.lock().unwrap().tap();
+    for i in 0..4096 {
+        tap.push((i as f32 * 60.0 * std::f32::consts::TAU / 48_000.0).sin()).unwrap();
+    }
+    let playing = p.levels();
+    assert_eq!(playing.bands.len(), 48);
+    assert!(playing.bass > 0.3, "bass {}", playing.bass);
+    p.set_paused(true);
+    tap.push(0.5).unwrap();
+    assert!(p.levels().bass < playing.bass);
+}

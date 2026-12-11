@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -39,14 +39,15 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, 
     let config = cpal::StreamConfig { channels: channels as cpal::ChannelCount, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
     let (prod, mut cons) = ring(rate, channels);
     let (play, lost) = (sh.clone(), sh.clone());
+    let mut logged = None;
     let mut fade = Fade::new(channels);
+    fade.tap = Some(sh.meter.lock().unwrap().tap());
     let stream = device
         .build_output_stream(
             config,
             move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&play, &mut cons, channels, out, &mut fade),
-            move |e| match e.kind() {
-                cpal::ErrorKind::DeviceNotAvailable => *lost.lost.lock().unwrap() = Some(e.to_string()),
-                _ => log(format!("audio output: {e}")),
+            move |e| {
+                stream_error(&lost, &mut logged, &e, Instant::now());
             },
             Some(Duration::from_secs(5)),
         )
@@ -60,6 +61,22 @@ fn build(sh: &Arc<Shared>, host: &cpal::Host, device: &cpal::Device, rate: u32, 
     };
     log(format!("output open: {} at {rate} Hz, {channels} ch", info.device));
     Ok(Out::new(sh, Box::new(stream), prod, info))
+}
+
+pub(super) const QUIET: Duration = Duration::from_secs(5);
+
+pub(super) fn stream_error(sh: &Shared, last: &mut Option<(String, Instant)>, e: &cpal::Error, now: Instant) -> bool {
+    let text = e.to_string();
+    if e.kind() == cpal::ErrorKind::DeviceNotAvailable {
+        *sh.lost.lock().unwrap() = Some(text);
+        return false;
+    }
+    if last.as_ref().is_some_and(|(seen, at)| *seen == text && now.saturating_duration_since(*at) <= QUIET) {
+        return false;
+    }
+    log(format!("audio output: {text}"));
+    *last = Some((text, now));
+    true
 }
 
 const SKIP: [&str; 12] =

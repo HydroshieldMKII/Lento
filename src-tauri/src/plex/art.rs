@@ -116,6 +116,7 @@ fn reply(bytes: Option<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
         Some(b) => reply
             .header("Content-Type", format!("image/{}", image_type(&b).unwrap_or("jpeg")))
             .header("Cache-Control", "max-age=31536000, immutable")
+            .header("Access-Control-Allow-Origin", "*")
             .body(b),
         None => reply.status(404).body(vec![]),
     }

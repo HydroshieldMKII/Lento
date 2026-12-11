@@ -137,6 +137,7 @@ fn replies_name_the_image_type_or_404() {
     let ok = reply(Some(b"\x89PNG..".to_vec()));
     assert_eq!((ok.status().as_u16(), ok.headers()["Content-Type"].to_str().unwrap()), (200, "image/png"));
     assert!(ok.headers()["Cache-Control"].to_str().unwrap().contains("immutable"));
+    assert_eq!(ok.headers()["Access-Control-Allow-Origin"], "*", "the visual reads cover pixels");
     assert_eq!(reply(Some(vec![0xff])).headers()["Content-Type"], "image/jpeg");
     assert_eq!(reply(None).status().as_u16(), 404);
 }

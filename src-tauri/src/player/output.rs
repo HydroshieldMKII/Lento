@@ -60,11 +60,12 @@ pub(super) const FADE: usize = 256;
 pub(super) struct Fade {
     pub(super) gain: f32,
     pub(super) last: Vec<f32>,
+    pub(super) tap: Option<rtrb::Producer<f32>>,
 }
 
 impl Fade {
     pub(super) fn new(channels: usize) -> Self {
-        Self { gain: 0.0, last: vec![0.0; channels] }
+        Self { gain: 0.0, last: vec![0.0; channels], tap: None }
     }
 }
 
@@ -114,6 +115,12 @@ pub(super) fn fill(sh: &Shared, cons: &mut rtrb::Consumer<f32>, channels: usize,
         sh.flush.store(false, Release);
     }
     out[end..].fill(0.0);
+    if let Some(tap) = fade.tap.as_mut() {
+        let room = tap.slots();
+        for frame in out[..end].chunks_exact(channels).take(room) {
+            let _ = tap.push(frame.iter().sum::<f32>() / channels as f32);
+        }
+    }
     let bits = sh.volume.load(Relaxed);
     if bits != 1f32.to_bits() {
         let volume = f32::from_bits(bits);
