@@ -10,7 +10,7 @@ import SignIn from './SignIn';
 
 type Props = {
   cfg: Cfg | null;
-  onsave: (c: Cfg, live: () => boolean) => Promise<string | null>;
+  onsave: (c: Cfg, signal: AbortSignal) => Promise<string | null>;
 };
 
 const KEYS = [
@@ -33,19 +33,24 @@ export default function Settings({ cfg, onsave }: Props) {
   const [saved, setSaved] = useState(false);
 
   const edits = useRef(0);
-  const connects = useRef(0);
+  const attempt = useRef<AbortController>(undefined);
   const theme = useApp((s) => s.theme);
   const scale = useApp((s) => s.scale);
   const fmt = useApp((s) => s.fmt);
   const quality = useApp((s) => s.quality);
   const { setTheme, setScale, setFmt, setQuality } = useAppStore().getState();
 
-  async function connect(c: Cfg, live = () => true) {
-    const at = edits.current;
-    const run = ++connects.current;
-    const failed = await onsave(c, () => run === connects.current && live());
+  const drop = () => attempt.current?.abort();
 
-    if (run !== connects.current) return null;
+  async function connect(c: Cfg) {
+    drop();
+    const at = edits.current;
+    const mine = new AbortController();
+
+    attempt.current = mine;
+    const failed = await onsave(c, mine.signal);
+
+    if (mine.signal.aborted) return undefined;
 
     if (at === edits.current) {
       setSaved(!failed);
@@ -64,10 +69,9 @@ export default function Settings({ cfg, onsave }: Props) {
     e.preventDefault();
     setBusy(true);
     const at = edits.current;
-    const run = connects.current + 1;
     const failed = await connect({ url: url.trim(), token: token.trim() });
 
-    if (at === edits.current && run === connects.current) setError(failed ?? '');
+    if (at === edits.current && failed !== undefined) setError(failed ?? '');
     setBusy(false);
   }
 
@@ -84,7 +88,7 @@ export default function Settings({ cfg, onsave }: Props) {
         }}
       >
         <h2 id="settings-title">Plex server</h2>
-        <SignIn onsave={connect} onstart={() => setSaved(false)} />
+        <SignIn onsave={connect} oncancel={drop} onstart={() => setSaved(false)} />
         <p className={saved ? 'help form-ok' : 'help'} role="status">
           {saved ? (
             <>

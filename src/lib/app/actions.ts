@@ -156,14 +156,14 @@ export function createActions(app: AppStore, player: PlayerStore, client: QueryC
 
     playlistOptions: (playlist: Playlist, x: number, y: number) => playlistMenu(playlist, x, y, 'playlist-more'),
 
-    save: async (next: Cfg, live = () => true): Promise<string | null> => {
+    save: async (next: Cfg, signal?: AbortSignal): Promise<string | null> => {
       try {
         if (!(await api(next, '/'))?.MediaContainer) return 'that address is not a Plex server';
       } catch (error) {
         return String(error);
       }
 
-      if (!live()) return 'cancelled';
+      if (signal?.aborted) return 'cancelled';
 
       const { page, cfg: old, route } = app.getState();
 

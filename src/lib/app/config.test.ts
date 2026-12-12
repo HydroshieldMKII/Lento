@@ -171,6 +171,22 @@ describe('staying in Settings', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Plex token').value).toBe('second');
   });
 
+  it('keeps the old server when a sign-in is cancelled while connecting', async () => {
+    let release = () => {};
+
+    await startWithSignIn(new Promise<void>((r) => (release = r)));
+    const before = readPref('cfg');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Plex' }));
+    await screen.findByText('Connecting to Home…', {}, { timeout: 4000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(readPref('cfg')).toEqual(before);
+  });
+
   it('shows success in place of the manual-entry hint, so typing afterwards does not move the fields', async () => {
     await start();
     await saveToken('new');

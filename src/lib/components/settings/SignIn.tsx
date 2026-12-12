@@ -13,33 +13,37 @@ const GIVE_UP = 5 * 60 * 1000;
 const now = () => Date.now();
 const refused = (error: string) => /answered 40[134]|answered 410|not a sign-in code/.test(error);
 
-type Props = { onsave: (c: Cfg, live: () => boolean) => Promise<string | null>; onstart: () => void };
+type Props = { onsave: (c: Cfg) => Promise<string | null | undefined>; oncancel: () => void; onstart: () => void };
 
-export default function SignIn({ onsave, onstart }: Props) {
+export default function SignIn({ onsave, oncancel, onstart }: Props) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [starting, setStarting] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const live = useRef(0);
-  const chosen = useRef(0);
+  const flow = useRef<AbortController>(undefined);
 
   const stop = () => {
-    live.current++;
+    flow.current?.abort();
     clearTimeout(timer.current);
+  };
+
+  const begin = () => {
+    stop();
+    flow.current = new AbortController();
+
+    return flow.current.signal;
   };
 
   useEffect(() => stop, []);
 
   async function connect(server: Server) {
-    stop();
-    const run = live.current;
-    const pick = ++chosen.current;
+    const signal = begin();
 
     setPhase({ at: 'connecting', name: server.name });
     let last = 'it has no secure address';
 
     for (const url of server.uris) {
-      last = (await onsave({ url, token: server.token }, () => pick === chosen.current)) ?? '';
-      if (run !== live.current) return;
+      last = (await onsave({ url, token: server.token })) ?? '';
+      if (signal.aborted) return;
 
       if (!last) {
         setPhase({ at: 'idle' });
@@ -57,7 +61,7 @@ export default function SignIn({ onsave, onstart }: Props) {
     else setPhase({ at: 'choosing', servers });
   }
 
-  function poll(pin: Pin, run: number, until: number, failed = '') {
+  function poll(pin: Pin, signal: AbortSignal, until: number, failed = '') {
     timer.current = setTimeout(async () => {
       if (now() >= until) {
         setPhase({ at: 'error', text: failed ? `Sign-in failed: ${failed}` : 'Sign-in timed out' });
@@ -68,21 +72,21 @@ export default function SignIn({ onsave, onstart }: Props) {
       try {
         const servers = await checkSignIn(pin.id, pin.code);
 
-        if (run !== live.current) return;
+        if (signal.aborted) return;
 
         if (servers) found(servers);
         else {
           if (failed) setPhase({ at: 'waiting', pin });
-          poll(pin, run, until);
+          poll(pin, signal, until);
         }
       } catch (error) {
-        if (run !== live.current) return;
+        if (signal.aborted) return;
         const text = String(error);
 
         if (refused(text)) setPhase({ at: 'error', text: `Sign-in failed: ${text}` });
         else {
           setPhase({ at: 'waiting', pin, trouble: text });
-          poll(pin, run, until, text);
+          poll(pin, signal, until, text);
         }
       }
     }, EVERY);
@@ -90,27 +94,27 @@ export default function SignIn({ onsave, onstart }: Props) {
 
   async function start() {
     if (starting) return;
-    stop();
+    const signal = begin();
+
     onstart();
-    const run = live.current;
 
     setStarting(true);
 
     try {
       const pin = await startSignIn();
 
-      if (run !== live.current) return;
+      if (signal.aborted) return;
       setPhase({ at: 'waiting', pin });
-      poll(pin, run, now() + GIVE_UP);
+      poll(pin, signal, now() + GIVE_UP);
     } catch (error) {
-      if (run === live.current) setPhase({ at: 'error', text: `Sign-in failed: ${String(error)}` });
+      if (!signal.aborted) setPhase({ at: 'error', text: `Sign-in failed: ${String(error)}` });
     } finally {
       setStarting(false);
     }
   }
 
   const cancel = () => {
-    chosen.current++;
+    oncancel();
     stop();
     setPhase({ at: 'idle' });
   };

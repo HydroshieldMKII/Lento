@@ -12,15 +12,16 @@ const servers = [
 let answer: unknown;
 let checks: number;
 
-const onsave = vi.fn<(c: { url: string; token: string }, live: () => boolean) => Promise<string | null>>(async () => null);
+const onsave = vi.fn<(c: { url: string; token: string }) => Promise<string | null>>(async () => null);
 
 const onstart = vi.fn();
+const oncancel = vi.fn();
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function begin() {
-  render(createElement(SignIn, { onsave, onstart }));
+  render(createElement(SignIn, { onsave, oncancel, onstart }));
   click('Sign in with Plex');
   await wait(0);
 }
@@ -30,6 +31,7 @@ beforeEach(() => {
   answer = null;
   checks = 0;
   onsave.mockClear();
+  oncancel.mockClear();
 
   vi.mocked(invoke).mockImplementation(async (cmd: string) => {
     if (cmd === 'signin_start') return { id: 1, code: 'ab', url: 'https://app.plex.tv/auth#ab' };
@@ -49,7 +51,7 @@ afterEach(() => vi.useRealTimers());
 describe('SignIn', () => {
   it('keeps keyboard focus on the button when opening Plex fails', async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) => (cmd === 'signin_start' ? Promise.reject(new Error('offline')) : Promise.resolve(null)));
-    render(createElement(SignIn, { onsave, onstart }));
+    render(createElement(SignIn, { onsave, oncancel, onstart }));
     const button = screen.getByRole('button', { name: 'Sign in with Plex' });
 
     button.focus();
@@ -63,7 +65,7 @@ describe('SignIn', () => {
     let open: (v: unknown) => void = () => {};
 
     vi.mocked(invoke).mockImplementation((cmd: string) => (cmd === 'signin_start' ? new Promise((done) => (open = done)) : Promise.resolve(null)));
-    render(createElement(SignIn, { onsave, onstart }));
+    render(createElement(SignIn, { onsave, oncancel, onstart }));
     click('Sign in with Plex');
     await wait(0);
     const busy = screen.getByRole<HTMLButtonElement>('button', { name: 'Opening Plex…' });
@@ -121,7 +123,7 @@ describe('SignIn', () => {
     click('Work');
     await wait(0);
 
-    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' }, expect.any(Function));
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
   });
 
   it('reports an account without servers', async () => {
@@ -155,20 +157,20 @@ describe('SignIn', () => {
     done(null);
     await wait(0);
 
-    expect(onsave.mock.calls[0]?.[1]()).toBe(false);
+    expect(oncancel).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Sign in with Plex' })).toBeTruthy();
   });
 
   it('lets a connection finish when Settings closes mid-way', async () => {
     onsave.mockImplementationOnce(() => new Promise(() => {}));
     answer = [servers[1]];
-    const view = render(createElement(SignIn, { onsave, onstart }));
+    const view = render(createElement(SignIn, { onsave, oncancel, onstart }));
 
     click('Sign in with Plex');
     await wait(2000);
     view.unmount();
 
-    expect(onsave.mock.calls[0]?.[1]()).toBe(true);
+    expect(oncancel).not.toHaveBeenCalled();
   });
 
   it('gives up after five minutes', async () => {
@@ -187,7 +189,7 @@ describe('SignIn', () => {
     expect(screen.getByRole('status').textContent).toBe('Waiting for you to sign in in your browser…');
     await wait(2000);
 
-    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' }, expect.any(Function));
+    expect(onsave).toHaveBeenCalledWith({ url: 'https://c', token: 'tw' });
   });
 
   it('says it has trouble reaching plex.tv while it keeps trying, and drops it once a check gets through', async () => {
