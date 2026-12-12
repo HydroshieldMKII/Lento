@@ -27,6 +27,42 @@ function shrink(src: CanvasImageSource, n: number) {
   return c;
 }
 
+export function blur(data: Uint8ClampedArray, n: number, r: number) {
+  const line = new Float32Array(n * 4);
+  const edge = (b: number) => Math.min(n - 1, Math.max(0, b)) * 4;
+
+  for (let pass = 0; pass < 6; pass++) {
+    for (let a = 0; a < n; a++) {
+      const at = (b: number) => (pass % 2 ? b * n + a : a * n + b) * 4;
+
+      for (let b = 0; b < n; b++) line.set(data.subarray(at(b), at(b) + 4), b * 4);
+
+      for (let k = 0; k < 4; k++) {
+        let sum = 0;
+
+        for (let i = -r; i <= r; i++) sum += line[edge(i) + k] ?? 0;
+
+        for (let b = 0; b < n; b++) {
+          data[at(b) + k] = sum / (2 * r + 1);
+          sum += (line[edge(b + r + 1) + k] ?? 0) - (line[edge(b - r) + k] ?? 0);
+        }
+      }
+    }
+  }
+}
+
+function soften(c: HTMLCanvasElement, r: number) {
+  const ctx = c.getContext('2d');
+
+  if (!ctx) return c;
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+
+  blur(img.data, c.width, r);
+  ctx.putImageData(img, 0, 0);
+
+  return c;
+}
+
 function paint(backdrop: HTMLCanvasElement, soft: HTMLCanvasElement | null) {
   const ctx = backdrop.getContext('2d');
 
@@ -99,7 +135,7 @@ function useBackdrop(art: string | undefined) {
 
     if (served && art) {
       const img = new Image();
-      const draw = () => show(img.naturalWidth ? shrink(shrink(shrink(img, 16), 48), 160) : null);
+      const draw = () => show(img.naturalWidth ? soften(shrink(shrink(img, 16), 160), 10) : null);
 
       repaint();
       img.src = coverSrc(served, art, 104);
