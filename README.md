@@ -28,17 +28,3 @@ To build from source instead:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/HydroshieldMKII/Lento/main/install.sh | sh -s -- --build
 ```
-
-## Keyboard
-
-| Key | Action |
-|---|---|
-| Space | Play / pause |
-| ← / → | Back / forward 10 s |
-| Ctrl+← / Ctrl+→ (⌘ on macOS) | Previous / next track |
-| Ctrl+↑ / Ctrl+↓ (⌘ on macOS) | Volume up / down |
-| M | Mute |
-| / | Open search |
-| Alt+↑ / Alt+↓ | Move the focused queue row |
-| Menu key or right click | Track and playlist options |
-| Esc | Close Now playing, the queue or a menu |
