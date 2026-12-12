@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readPref, writePref, type Panel } from '../../prefs';
 import { coverSrc, trackArt } from '../../api';
 import { useShared } from '../../app/context';
+import { useApp } from '../../app/provider';
 import { useBodyClass } from '../../hooks/useBodyClass';
 import { easing, ms, reduced } from '../../ui';
 import Art from '../layout/Art';
@@ -159,7 +160,8 @@ export default function NowPlaying({
   };
 
   const art = trackArt(track);
-  const { backdrop, over } = useBackdrop(art);
+  const plain = useApp((s) => s.backdrop) === 'plain';
+  const { backdrop, over } = useBackdrop(plain ? undefined : art);
   const closeRef = useRef<HTMLButtonElement>(null);
   const nowRef = useRef<HTMLDivElement>(null);
 

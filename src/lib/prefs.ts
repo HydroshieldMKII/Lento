@@ -4,6 +4,7 @@ import type { Saved } from './player/player';
 export type Grid = 'grid' | 'artists' | 'albums';
 export type Panel = 'queue' | 'lyrics';
 export type Theme = 'auto' | 'light' | 'dark';
+export type Backdrop = 'blur' | 'plain';
 
 export const SCALES = [1, 1.25, 1.5, 1.75, 2];
 
@@ -43,6 +44,7 @@ const table = {
   shuffle: flag(false),
   repeat: def<Repeat>({ parse: (raw) => (raw === 'all' || raw === 'one' ? raw : 'off'), format: String }),
   'np-panel': def<Panel>({ parse: (raw) => (raw === 'lyrics' ? 'lyrics' : 'queue'), format: String }),
+  'np-bg': def<Backdrop>({ parse: (raw) => (raw === 'plain' ? 'plain' : 'blur'), format: String }),
   theme: def<Theme>({ parse: (raw) => (raw === 'light' || raw === 'dark' ? raw : 'auto'), format: String }),
   scale: def<number>({ parse: (raw) => (SCALES.includes(Number(raw)) ? Number(raw) : 1), format: String }),
   'sort:grid': sort('recent'),

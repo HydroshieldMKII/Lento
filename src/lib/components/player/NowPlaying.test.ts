@@ -77,6 +77,15 @@ describe('NowPlaying backdrop', () => {
     expect(blurred).toEqual([{ width: 160, filter: 'blur(10px)' }]);
   });
 
+  it('stays plain without loading the cover when the plain background is chosen', () => {
+    localStorage.setItem('np-bg', 'plain');
+    const { container } = render(ui(track('1')));
+
+    expect(images).toHaveLength(0);
+    expect(ink.get(container.querySelector<HTMLCanvasElement>('.np-bg canvas')!)).not.toBe(true);
+    localStorage.removeItem('np-bg');
+  });
+
   it('is drawn once the cover is decoded, and cleared when the next track has no cover', async () => {
     const { container, rerender } = render(ui(track('1')));
     const backdrop = container.querySelector<HTMLCanvasElement>('.np-bg canvas')!;

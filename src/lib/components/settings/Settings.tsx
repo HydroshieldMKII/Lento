@@ -1,7 +1,7 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import type { Cfg } from '../../api';
 import { useApp, useAppStore } from '../../app/provider';
-import { readPref, SCALES, type Theme } from '../../prefs';
+import { readPref, SCALES, type Backdrop, type Theme } from '../../prefs';
 import { MOD } from '../../ui';
 import Icon from '../layout/Icon';
 import AudioInfo from './AudioInfo';
@@ -38,7 +38,8 @@ export default function Settings({ cfg, onsave }: Props) {
   const scale = useApp((s) => s.scale);
   const fmt = useApp((s) => s.fmt);
   const quality = useApp((s) => s.quality);
-  const { setTheme, setScale, setFmt, setQuality } = useAppStore().getState();
+  const backdrop = useApp((s) => s.backdrop);
+  const { setTheme, setScale, setFmt, setQuality, setBackdrop } = useAppStore().getState();
 
   const drop = () => attempt.current?.abort();
 
@@ -139,6 +140,13 @@ export default function Settings({ cfg, onsave }: Props) {
                 {s * 100}%
               </option>
             ))}
+          </select>
+        </label>
+        <label className="pref">
+          Now Playing background
+          <select className="filter sort-by" value={backdrop} onChange={(e) => setBackdrop(e.target.value as Backdrop)}>
+            <option value="blur">Blurred cover</option>
+            <option value="plain">Plain</option>
           </select>
         </label>
         <label className="pref check">

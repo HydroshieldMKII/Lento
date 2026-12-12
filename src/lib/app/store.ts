@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createStore } from 'zustand/vanilla';
 import { LABELS, routeKey, type Cfg, type Playlist, type Route, type Sort, type Track } from '../api';
 import { trackOf, type PlayerStore } from '../player/player';
-import { readPref, writePref, type Theme } from '../prefs';
+import { readPref, writePref, type Backdrop, type Theme } from '../prefs';
 import type { MenuItem } from '../ui';
 
 export type Root = keyof typeof LABELS;
@@ -34,6 +34,7 @@ export type AppState = {
   scale: number;
   fmt: boolean;
   quality: boolean;
+  backdrop: Backdrop;
   volume: number;
   muted: boolean;
   navId: number;
@@ -62,6 +63,7 @@ export type AppState = {
   setScale: (scale: number) => void;
   setFmt: (on: boolean) => void;
   setQuality: (on: boolean) => void;
+  setBackdrop: (backdrop: Backdrop) => void;
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -143,6 +145,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       scale,
       fmt: readPref('format'),
       quality: readPref('quality'),
+      backdrop: readPref('np-bg'),
       volume: readPref('volume'),
       muted: false,
       navId: 0,
@@ -271,6 +274,11 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       setQuality: (quality) => {
         set({ quality });
         writePref('quality', quality);
+      },
+
+      setBackdrop: (backdrop) => {
+        set({ backdrop });
+        writePref('np-bg', backdrop);
       },
     };
   });
