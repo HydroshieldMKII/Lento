@@ -39,6 +39,7 @@ describe('Fullscreen', () => {
 
     await waitFor(() => expect(setFullscreen.mock.calls).toEqual([[true]]));
     expect(unmaximize).not.toHaveBeenCalled();
+    expect(exit.nextElementSibling).toBe(bar().getByRole('button', { name: 'Mute' }));
     fireEvent.click(exit);
     await waitFor(() => expect(setFullscreen.mock.calls).toEqual([[true], [false]]));
     expect(unmaximize.mock.invocationCallOrder[0]).toBeLessThan(setFullscreen.mock.invocationCallOrder[1] ?? 0);

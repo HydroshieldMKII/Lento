@@ -255,6 +255,11 @@ export default function PlayerBar(props: Props) {
         >
           <Icon name="queue" />
         </button>
+        {fullscreen && (
+          <button type="button" className="icon-btn" aria-label="Exit fullscreen" title="Exit fullscreen (F11)" onClick={() => setFullscreen(false)}>
+            <Icon name="shrink" />
+          </button>
+        )}
         <button
           type="button"
           className="icon-btn"
@@ -283,11 +288,6 @@ export default function PlayerBar(props: Props) {
             wheel.current = 0;
           }}
         />
-        {fullscreen && (
-          <button type="button" className="icon-btn" aria-label="Exit fullscreen" title="Exit fullscreen (F11)" onClick={() => setFullscreen(false)}>
-            <Icon name="shrink" />
-          </button>
-        )}
       </div>
     </footer>
   );
