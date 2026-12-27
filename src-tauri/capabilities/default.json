@@ -7,6 +7,9 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:webview:allow-set-webview-zoom",
-    "core:window:allow-show"
+    "core:window:allow-is-maximized",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-show",
+    "core:window:allow-unmaximize"
   ]
 }

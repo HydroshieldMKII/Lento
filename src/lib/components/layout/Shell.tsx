@@ -7,6 +7,7 @@ import { SharedContext } from '../../app/context';
 import { useLibrary, useNavigation } from '../../app/nav';
 import { useApp, useAppStore, usePlayerStore } from '../../app/provider';
 import type { AppStore } from '../../app/store';
+import { useFullscreen } from '../../hooks/useFullscreen';
 import { useKeyboardMode } from '../../hooks/useKeyboardMode';
 import { useLinger } from '../../hooks/useLinger';
 import { useMouseBackForward } from '../../hooks/useMouseBackForward';
@@ -128,6 +129,7 @@ export default function Shell() {
 
   useMountEffects(app, main, heading, setScrolled);
   usePlayerSync();
+  useFullscreen();
   useKeyboardMode();
   useShortcuts(nav);
   useMouseBackForward(nav);

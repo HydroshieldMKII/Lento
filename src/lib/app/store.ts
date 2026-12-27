@@ -37,6 +37,7 @@ export type AppState = {
   backdrop: Backdrop;
   volume: number;
   muted: boolean;
+  fullscreen: boolean;
   navId: number;
   navKind: 'open' | 'restore' | 'page';
   open: (r: Route) => void;
@@ -52,6 +53,7 @@ export type AppState = {
   closeMenu: () => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
+  setFullscreen: (on: boolean) => void;
   search: (query: string) => void;
   filter: (query: string) => void;
   sortBy: (s: Sort) => void;
@@ -148,6 +150,7 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       backdrop: readPref('np-bg'),
       volume: readPref('volume'),
       muted: false,
+      fullscreen: false,
       navId: 0,
       navKind: 'open',
 
@@ -254,6 +257,17 @@ export function createAppStore(cfg: Cfg | null, player: PlayerStore) {
       },
 
       toggleMute: () => (get().volume === 0 ? get().setVolume(heard) : set({ muted: !get().muted })),
+
+      setFullscreen: (fullscreen) => {
+        const win = getCurrentWindow();
+
+        set({ fullscreen });
+
+        void (fullscreen ? Promise.resolve() : win.unmaximize())
+          .catch(() => {})
+          .then(async () => win.setFullscreen(fullscreen))
+          .catch(() => {});
+      },
 
       setTheme: (theme) => {
         set({ theme });

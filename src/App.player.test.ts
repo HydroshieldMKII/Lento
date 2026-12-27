@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createAppStore } from './lib/app/store';
@@ -20,6 +21,54 @@ const playing = async (storage: Record<string, string> = {}) => {
   state.status = { index: 0, position: 12, rate: 96000, paused: false, error: null, busy: false, ended: false };
   await waitFor(() => expect(bar().getByText('Song 1')).toBeTruthy(), { timeout: 2000 });
 };
+
+describe('Fullscreen', () => {
+  it('turns a maximized window into a fullscreen one without a title bar, and the player bar brings back its size from before', async () => {
+    const win = getCurrentWindow();
+    const unmaximize = vi.spyOn(win, 'unmaximize').mockClear();
+    const setFullscreen = vi.spyOn(win, 'setFullscreen').mockClear();
+
+    await start();
+    fireEvent(window, new Event('resize'));
+    await act(async () => {});
+    expect(setFullscreen).not.toHaveBeenCalled();
+    expect(bar().queryByRole('button', { name: 'Exit fullscreen' })).toBeNull();
+    vi.spyOn(win, 'isMaximized').mockResolvedValueOnce(true);
+    fireEvent(window, new Event('resize'));
+    const exit = await bar().findByRole('button', { name: 'Exit fullscreen' });
+
+    await waitFor(() => expect(setFullscreen.mock.calls).toEqual([[true]]));
+    expect(unmaximize).not.toHaveBeenCalled();
+    fireEvent.click(exit);
+    await waitFor(() => expect(setFullscreen.mock.calls).toEqual([[true], [false]]));
+    expect(unmaximize.mock.invocationCallOrder[0]).toBeLessThan(setFullscreen.mock.invocationCallOrder[1] ?? 0);
+    expect(bar().queryByRole('button', { name: 'Exit fullscreen' })).toBeNull();
+  });
+
+  it('toggles with F11 and leaves with Escape only once Now Playing is closed', async () => {
+    const setFullscreen = vi.spyOn(getCurrentWindow(), 'setFullscreen').mockClear();
+
+    const press = async (key: string) => {
+      fireEvent.keyDown(document.body, { key });
+      await act(async () => {});
+    };
+
+    await playing();
+    await press('F11');
+    await press('F11');
+    await press('F11');
+    expect(setFullscreen.mock.calls).toEqual([[true], [false], [true]]);
+    fireEvent.click(bar().getByRole('button', { name: 'Open now playing' }));
+    await shown();
+    await press('Escape');
+    expect(setFullscreen).toHaveBeenCalledTimes(3);
+    await gone();
+    await press('Escape');
+    expect(setFullscreen.mock.calls.slice(3)).toEqual([[false]]);
+    await press('Escape');
+    expect(setFullscreen).toHaveBeenCalledTimes(4);
+  });
+});
 
 describe('App player', () => {
   it('brings the last track back paused at its position after a restart', async () => {

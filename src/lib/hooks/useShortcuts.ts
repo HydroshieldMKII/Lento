@@ -38,6 +38,13 @@ export function useShortcuts(navigation: Navigation) {
       return;
     }
 
+    if (e.key === 'F11' || (e.key === 'Escape' && nav.fullscreen && !typing)) {
+      if (!e.repeat) nav.setFullscreen(!nav.fullscreen);
+      e.preventDefault();
+
+      return;
+    }
+
     const history = (e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || (e.metaKey && (e.key === '[' || e.key === ']'));
 
     if (history && !typing && nav.page === 'library') {

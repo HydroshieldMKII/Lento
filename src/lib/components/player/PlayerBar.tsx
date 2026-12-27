@@ -113,7 +113,8 @@ export default function PlayerBar(props: Props) {
 
   const volume = useApp((s) => s.volume);
   const muted = useApp((s) => s.muted);
-  const { setVolume, toggleMute } = useAppStore().getState();
+  const fullscreen = useApp((s) => s.fullscreen);
+  const { setVolume, toggleMute, setFullscreen } = useAppStore().getState();
   const [ring, setRing] = useState(false);
 
   const length = track ? Math.floor((track.duration ?? 0) / 1000) : 0;
@@ -282,6 +283,11 @@ export default function PlayerBar(props: Props) {
             wheel.current = 0;
           }}
         />
+        {fullscreen && (
+          <button type="button" className="icon-btn" aria-label="Exit fullscreen" title="Exit fullscreen (F11)" onClick={() => setFullscreen(false)}>
+            <Icon name="shrink" />
+          </button>
+        )}
       </div>
     </footer>
   );

@@ -5,7 +5,12 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null), conver
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 
 vi.mock('@tauri-apps/api/window', () => {
-  const win = { show: vi.fn(async () => {}) };
+  const win = {
+    show: vi.fn(async () => {}),
+    isMaximized: vi.fn(async () => false),
+    unmaximize: vi.fn(async () => {}),
+    setFullscreen: vi.fn(async () => {}),
+  };
 
   return { getCurrentWindow: () => win };
 });
