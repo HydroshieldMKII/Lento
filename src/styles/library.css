@@ -209,7 +209,7 @@
   transform: scaleY(calc(var(--rest) * (1 - var(--amp)) + (0.3 + 0.7 * var(--wave)) * var(--amp)));
   transform-origin: bottom;
   will-change: transform;
-  animation: eq 0.9s ease-in-out infinite;
+  animation: eq 0.9s steps(3) infinite;
 }
 .eq i:nth-child(2) {
   animation-delay: -0.15s;
@@ -225,7 +225,8 @@
 body.paused .eq {
   --amp: 0;
 }
-body.paused .eq i {
+body.paused .eq i,
+body.np-open main .eq i {
   animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {

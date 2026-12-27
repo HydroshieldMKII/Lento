@@ -927,6 +927,14 @@ describe('feedback styles', () => {
     expect(libraryCss).not.toMatch(/\.eq i:nth-child\(\d\) \{[^}]*--rest/);
   });
 
+  it('moves the playing bars in a few steps, so they do not redraw the window on every frame', () => {
+    expect(block(libraryCss, '.eq i')).toContain('animation: eq 0.9s steps(3) infinite;');
+  });
+
+  it('holds the playing bars of the list that Now Playing covers', () => {
+    expect(block(libraryCss, 'body.paused .eq i,\nbody.np-open main .eq i')).toContain('animation-play-state: paused;');
+  });
+
   it('leaves the Now Playing cover as it is on hover and press, with no brightening or shrinking', () => {
     expect(nowPlayingCss + responsiveCss).not.toMatch(/\.np-cover:(hover|active)[^{]*\{[^}]*(scale|filter)/);
   });
