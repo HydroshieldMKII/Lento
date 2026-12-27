@@ -927,8 +927,10 @@ describe('feedback styles', () => {
     expect(libraryCss).not.toMatch(/\.eq i:nth-child\(\d\) \{[^}]*--rest/);
   });
 
-  it('moves the playing bars in a few steps, so they do not redraw the window on every frame', () => {
-    expect(block(libraryCss, '.eq i')).toContain('animation: eq 0.9s steps(3) infinite;');
+  it('animates the playing bars by their transform, which costs less than a custom property recalculated on every frame', () => {
+    expect(block(libraryCss, '.eq i')).toContain('animation: eq 0.9s ease-in-out infinite;');
+    expect(block(libraryCss, '@keyframes eq')).toContain('transform: scaleY(calc(var(--rest) + 0.7 * var(--amp)));');
+    expect(block(libraryCss, '@keyframes eq')).not.toMatch(/^\s*--/m);
   });
 
   it('holds the playing bars of the list that Now Playing covers', () => {

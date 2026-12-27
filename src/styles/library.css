@@ -187,11 +187,6 @@
   inherits: true;
   initial-value: 1;
 }
-@property --wave {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 0;
-}
 .eq {
   display: none;
   align-items: flex-end;
@@ -206,10 +201,10 @@
   height: 100%;
   border-radius: 1px;
   background: var(--accent);
-  transform: scaleY(calc(var(--rest) * (1 - var(--amp)) + (0.3 + 0.7 * var(--wave)) * var(--amp)));
+  transform: scaleY(var(--rest));
   transform-origin: bottom;
   will-change: transform;
-  animation: eq 0.9s steps(3) infinite;
+  animation: eq 0.9s ease-in-out infinite;
 }
 .eq i:nth-child(2) {
   animation-delay: -0.15s;
@@ -219,7 +214,7 @@
 }
 @keyframes eq {
   50% {
-    --wave: 1;
+    transform: scaleY(calc(var(--rest) + 0.7 * var(--amp)));
   }
 }
 body.paused .eq {
