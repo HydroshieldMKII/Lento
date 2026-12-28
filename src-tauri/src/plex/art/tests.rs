@@ -179,8 +179,8 @@ fn at_most_eight_covers_are_fetched_at_once() {
                 m.fetch_max(o.fetch_add(1, SeqCst) + 1, SeqCst);
                 let _ = s.read(&mut [0; 4096]);
                 std::thread::sleep(Duration::from_millis(150));
-                let _ = s.write_all(&png(3));
                 o.fetch_sub(1, SeqCst);
+                let _ = s.write_all(&png(3));
             });
         }
     });
