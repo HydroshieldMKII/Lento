@@ -237,5 +237,5 @@ fn a_waiting_cover_dropped_after_its_turn_came_passes_the_slot_on() {
     assert!(waiting.as_mut().poll(&mut cx).is_pending());
     drop(first);
     drop(waiting);
-    assert!(Box::pin(gate.take()).as_mut().poll(&mut cx).is_ready(), "the slot was lost");
+    assert!(std::pin::pin!(gate.take()).poll(&mut cx).is_ready(), "the slot was lost");
 }
